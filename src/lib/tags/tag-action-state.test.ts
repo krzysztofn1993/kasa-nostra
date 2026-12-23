@@ -8,6 +8,7 @@ import {
   TAG_NAME_INPUT_MAX_LENGTH,
   type TagFormActionProblem,
   tagFormErrorState,
+  tagSuggestionDecidedState,
   type TransactionTagsActionProblem,
   transactionTagsErrorState,
   transactionTagsSavedState,
@@ -26,17 +27,38 @@ const tags = [
   },
 ];
 
+const suggestions = [
+  {
+    tag: {
+      id: TagIdSchema.parse("01900000-0000-7000-8000-000000000002"),
+      name: "remont",
+      color: "tag_2" as const,
+    },
+    source: "similar_history" as const,
+  },
+];
+
 describe("the answer of a saved change of tags", () => {
   it.each([
     ["add", true, "Dodano tag „wyjazd A”."],
     ["add", false, "Bez zmian: transakcja ma już tag „wyjazd A”."],
     ["remove", true, "Zdjęto tag „wyjazd A”."],
     ["remove", false, "Bez zmian: transakcja nie ma tagu „wyjazd A”."],
-  ] as const)("says what %s did (changed: %s) and gives the tags", (change, changed, message) => {
-    expect(transactionTagsSavedState(change, { name: "wyjazd A", changed, tags })).toEqual({
+  ] as const)("says what %s did (changed: %s) and gives what is left", (change, changed, message) => {
+    expect(
+      transactionTagsSavedState(change, { name: "wyjazd A", changed, tags, suggestions }),
+    ).toEqual({ status: "saved", message, tags, suggestions });
+  });
+
+  it.each([
+    ["accept", "Dodano tag „wyjazd A”."],
+    ["reject", "Odrzucono podpowiedziany tag „wyjazd A”. Nie wróci do tej transakcji."],
+  ] as const)("says what %s of a suggested tag did and gives what is left", (decision, message) => {
+    expect(tagSuggestionDecidedState(decision, { name: "wyjazd A", tags, suggestions })).toEqual({
       status: "saved",
       message,
       tags,
+      suggestions,
     });
   });
 });
@@ -52,6 +74,10 @@ describe("the answer of a refused change of tags", () => {
 
   it.each<[TransactionTagsActionProblem, string]>([
     ["tag-not-found", "Nie ma już tego tagu. Odśwież stronę."],
+    [
+      "not-pending",
+      "Tej podpowiedzi już nie ma. Strona pokazuje teraz aktualne tagi i podpowiedzi.",
+    ],
     ["transaction-not-found", NOT_FOUND_MESSAGE],
     ["database-not-configured", DATABASE_NOT_CONFIGURED_MESSAGE],
     ["write-failed", WRITE_FAILED_MESSAGE],

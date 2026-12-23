@@ -39,6 +39,7 @@ import { uuidIn } from "../db/uuid-any.ts";
 import type { NewHistoryEntry } from "../history/entries.ts";
 import { appendHistoryEntries, newHistoryBatchId } from "../history/write.ts";
 import type { TagId, TransactionId } from "../ids.ts";
+import { readTagSuggestions, type TagSuggestionMark } from "../tag-suggestions/queries.ts";
 import { settleTagsAdded, settleTagsRemoved, type TagLink } from "../tag-suggestions/settle-write.ts";
 import type { TagSuggestionSource } from "../tag-suggestions/sources.ts";
 import { lockSelection } from "../transactions/lock-selection.ts";
@@ -60,6 +61,8 @@ export type TransactionTagResult<Refusal extends string = never> =
       changed: boolean;
       /** The tags of the transaction after the write, in Polish order. */
       tags: TagSummary[];
+      /** Its pending suggestions of tags after the write, in Polish order. */
+      suggestions: TagSuggestionMark[];
     }
   | { ok: false; reason: "transaction-not-found" | "tag-not-found" | Refusal };
 
@@ -82,14 +85,20 @@ async function lockTransactionRow(tx: DbTransaction, id: TransactionId): Promise
   return rows.length > 0;
 }
 
-/** The result of a write about one transaction, with its tags after it. */
+/** The result of a write about one transaction, with its tags and suggestions after it. */
 async function resultOfOne(
   tx: DbTransaction,
   transactionId: TransactionId,
   changed: boolean,
 ): Promise<Extract<TransactionTagResult, { ok: true }>> {
   const after = await readTransactionTags(tx, [transactionId]);
-  return { ok: true, changed, tags: after.get(transactionId) ?? [] };
+  const suggestions = await readTagSuggestions(tx, [transactionId]);
+  return {
+    ok: true,
+    changed,
+    tags: after.get(transactionId) ?? [],
+    suggestions: suggestions.get(transactionId) ?? [],
+  };
 }
 
 /**

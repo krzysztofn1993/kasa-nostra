@@ -391,10 +391,13 @@ import {
   sampleRefusedTagState,
   sampleRemovedTags,
   sampleSelectionTags,
+  sampleSuggestedForTags,
   sampleTaggedItems,
   sampleTagFilters,
   sampleTagGoneState,
   sampleTagsOfEveryColor,
+  sampleTagSuggestedItems,
+  sampleTagSuggestions,
   sampleTransactionTags,
   sampleTwoCurrencyItems,
 } from "./tag-samples";
@@ -510,6 +513,7 @@ const sampleItems: TransactionListItem[] = [
     reportingScopeOverride: null,
     hasComment: true,
     tags: [],
+    tagSuggestions: [],
   },
   {
     id: id(2),
@@ -530,6 +534,7 @@ const sampleItems: TransactionListItem[] = [
     reportingScopeOverride: "business",
     hasComment: false,
     tags: [],
+    tagSuggestions: [],
   },
   {
     id: id(3),
@@ -547,6 +552,7 @@ const sampleItems: TransactionListItem[] = [
     reportingScopeOverride: null,
     hasComment: false,
     tags: [],
+    tagSuggestions: [],
   },
   {
     id: id(4),
@@ -564,6 +570,7 @@ const sampleItems: TransactionListItem[] = [
     reportingScopeOverride: null,
     hasComment: false,
     tags: [],
+    tagSuggestions: [],
   },
 ];
 
@@ -4414,6 +4421,16 @@ export default function KitchenSinkPage() {
             />
           </TransactionTagsCard>
         </State>
+        <State title="Karta transakcji z podpowiedziami tagów">
+          <TransactionTagsCard>
+            <TransactionTagEditorPreview
+              tags={sampleSuggestedForTags}
+              suggestions={sampleTagSuggestions}
+              allTags={sampleAllTags}
+              linked
+            />
+          </TransactionTagsCard>
+        </State>
         <State title="Lista — wiersze bez tagów, z jednym i z wieloma">
           <TransactionList
             approvalOptions={sampleApprovalOptions}
@@ -4422,6 +4439,19 @@ export default function KitchenSinkPage() {
             items={sampleTaggedItems}
             sums={sumsOf(sampleTaggedItems)}
             total={sampleTaggedItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+          />
+        </State>
+        <State title="Lista — wiersze z podpowiedziami tagów">
+          <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
+            items={sampleTagSuggestedItems}
+            sums={sumsOf(sampleTagSuggestedItems)}
+            total={sampleTagSuggestedItems.length}
             page={1}
             pageCount={1}
             filters={{}}
@@ -4460,6 +4490,17 @@ export default function KitchenSinkPage() {
             <RowTagsPanel transaction={sampleTaggedItems[2]}>
               <TransactionTagEditorPreview
                 tags={sampleTaggedItems[2].tags}
+                allTags={sampleAllTags}
+              />
+            </RowTagsPanel>
+          </div>
+        </State>
+        <State title="Panel tagów wiersza z podpowiedziami">
+          <div className="max-w-md rounded-lg border bg-popover p-4 text-popover-foreground">
+            <RowTagsPanel transaction={sampleTagSuggestedItems[2]}>
+              <TransactionTagEditorPreview
+                tags={sampleTagSuggestedItems[2].tags}
+                suggestions={sampleTagSuggestedItems[2].tagSuggestions}
                 allTags={sampleAllTags}
               />
             </RowTagsPanel>

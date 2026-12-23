@@ -456,6 +456,7 @@ export type TermKey =
   | "reportingScopeField"
   | "personOverridden"
   | "tag"
+  | "tagSuggestion"
   | "listSum"
   | "sourceTrace"
   | "parts"
@@ -698,6 +699,8 @@ export const termGlossary = {
   personOverridden:
     "Osobę transakcji ustawiono ręcznie w jej ustawieniach, zamiast brać ją z konta. Filtr osoby na liście transakcji liczy transakcję przy tej osobie.",
   tag: "Własne oznaczenie całej transakcji, jak „wyjazd A”; jedna transakcja może mieć wiele tagów. Tag nie należy do kategorii jak etykieta i nie zmienia sum w raportach.",
+  tagSuggestion:
+    "Tag, który aplikacja proponuje transakcji, bo mają go transakcje z takim samym albo podobnym opisem z tego czasu, albo wskazał go model lokalny. Nic się nie zmieni, dopóki go nie dodasz, a odrzucony nie wróci do tej transakcji.",
   listSum:
     "Suma pełnych kwot wszystkich transakcji z listy, ze wszystkich jej stron, także niezatwierdzonych i przelewów między własnymi kontami. Dlatego może się różnić od sum w raportach.",
   "transactionOrigin.legacy_migration":
@@ -1193,6 +1196,30 @@ export const tagTexts = {
   nameRequired: "Podaj nazwę tagu.",
   nameTooLong: (limit: number) => `Nazwa tagu może mieć najwyżej ${limit} znaków.`,
   notFound: "Nie ma już tego tagu. Odśwież stronę.",
+} as const;
+
+/**
+ * The tags suggested for a transaction: in the editor of its tags with their
+ * source, and in its row of the list, where one press puts a tag on.
+ */
+export const tagSuggestionTexts = {
+  /** Over the suggestions in the editor, and the name of their list there and in a row. */
+  title: "Podpowiedziane tagi",
+  source: (source: string) => `Źródło: ${source}`,
+  accept: "Dodaj",
+  acceptName: (name: string) => `Dodaj podpowiedziany tag „${name}”`,
+  reject: "Odrzuć",
+  rejectName: (name: string) => `Odrzuć podpowiedziany tag „${name}”`,
+  /** The buttons of a row, named with the description and the date of its transaction. */
+  rowAcceptName: (name: string, rowName: string) =>
+    `Dodaj podpowiedziany tag „${name}”: ${rowName}`,
+  /** The suggestions a row leaves out, which its panel shows. */
+  rowMore: (count: number) => `+${count}`,
+  rowMoreName: (count: number, rowName: string) =>
+    `+${count}, pokaż wszystkie podpowiedzi tagów: ${rowName}`,
+  rejected: (name: string) =>
+    `Odrzucono podpowiedziany tag „${name}”. Nie wróci do tej transakcji.`,
+  gone: "Tej podpowiedzi już nie ma. Strona pokazuje teraz aktualne tagi i podpowiedzi.",
 } as const;
 
 /** The change of the tags of many chosen transactions: its link on the bar of the list and its page. */

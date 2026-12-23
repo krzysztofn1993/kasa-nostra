@@ -14,10 +14,13 @@ import {
   classificationRules,
   modelSuggestionAttempts,
   tags,
+  tagSuggestions,
   transactionParts,
   transactions,
+  transactionTags,
 } from "../src/lib/db/schema.ts";
-import type { TransactionId } from "../src/lib/ids.ts";
+import { insertTag } from "../src/lib/db/test-rows.ts";
+import type { TagId, TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 import { closeToasts } from "./toast";
@@ -29,10 +32,11 @@ import { closeToasts } from "./toast";
 // open (no spec leaves one open, so no count is in the menu of any capture),
 // the transaction list (also filtered, filtered by a tag with its sums in two
 // currencies, with tags, the open panel of the tags of a row and the
-// confirmation of a change of the tags of two transactions, and the rows with
-// a pending suggestion and the confirmation of an approval of suggestions on
-// two transactions and a rule the test writes in a month no other spec opens
-// and deletes after), the history (also of one transaction and of one batch),
+// confirmation of a change of the tags of two transactions, the rows with
+// suggested tags on two transactions the test writes in a month no other spec
+// opens and deletes after, and the rows with a pending suggestion and the
+// confirmation of an approval of suggestions on two transactions and a rule,
+// written and deleted in the same way), the history (also of one transaction and of one batch),
 // the month overview (with the plan of its month), the budget of a month (also
 // with the editor of its plan open, and with the pool, a root category group
 // and the fixed lists folded), the fixed items (their list with the
@@ -208,6 +212,54 @@ async function insertSuggestedTransactions(pool: pg.Pool): Promise<void> {
     )
     .returning({ id: transactions.id });
   await applyCategorySuggestions(db, { scope: rows.map((row) => row.id), trigger: "manual" });
+}
+
+/** The description of the transactions with suggested tags, and the name of the tag one of them has. */
+const TAG_SUGGESTED = "Nocleg zrzutu ekranu";
+
+/**
+ * Writes two expenses on "bank 1", in a month no other spec opens, the first
+ * with one suggested tag and the second with a tag and three suggested ones,
+ * all of the fixtures but one, which the test deletes after.
+ */
+async function insertTagSuggestedTransactions(pool: pg.Pool): Promise<void> {
+  const db = drizzle({ client: pool });
+  const [account] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "bank 1"));
+  const [one, many] = await db
+    .insert(transactions)
+    .values(
+      [-1890n, -2340n].map((amountMinor, index) => ({
+        accountId: account.id,
+        bookingDate: `2023-11-1${2 - index}`,
+        amountMinor,
+        description: `${TAG_SUGGESTED} ${index + 1}`,
+        origin: "manual" as const,
+      })),
+    )
+    .returning({ id: transactions.id });
+  const ownTag = await insertTag(db, TAG_SUGGESTED, "tag_4");
+  const tagIds = new Map(
+    (await db.select({ id: tags.id, name: tags.name }).from(tags)).map((tag) => [tag.name, tag.id]),
+  );
+  const fixtureTag = (tagName: string): TagId => {
+    const tagId = tagIds.get(tagName);
+    if (tagId === undefined) {
+      throw new Error(`No fixture tag "${tagName}"`);
+    }
+    return tagId;
+  };
+  await db.insert(transactionTags).values({ transactionId: many.id, tagId: ownTag });
+  await db.insert(tagSuggestions).values(
+    [
+      { transactionId: one.id, tagId: fixtureTag("wyjazd A") },
+      { transactionId: many.id, tagId: fixtureTag("remont") },
+      { transactionId: many.id, tagId: fixtureTag("wyjazd A") },
+      { transactionId: many.id, tagId: fixtureTag("wyjazd B 2026") },
+    ].map((row) => ({ ...row, source: "exact_history" as const, status: "pending" as const })),
+  );
 }
 
 /** Opens the details of a transaction on the first page of the list. */
@@ -610,6 +662,34 @@ for (const [name, viewport] of [
           .getByRole("listitem"),
       ).toHaveText(["wyjazd A", "wyjazd B 2026"]);
       await expect(page).toHaveScreenshot(`transactions-tags-${name}.png`, { fullPage: true });
+    });
+
+    // Two rows with suggested tags: one, and two of three with "+1" next to a
+    // tag the transaction has. The view only: none is accepted.
+    test("the transaction list with suggested tags", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      try {
+        await insertTagSuggestedTransactions(pool);
+        await signIn(page);
+        await page.goto("/transactions?from=2023-11-01&to=2023-11-30");
+        await settled(page, "Transakcje", "Transakcje");
+        await expect(page.getByText("Liczba transakcji: 2")).toBeVisible();
+        await expect(
+          page
+            .getByRole("list", { name: "Podpowiedziane tagi" })
+            .filter({ visible: true })
+            .getByRole("button"),
+        ).toHaveText(["wyjazd A", "remont", "wyjazd A", "+1"]);
+        await expect(page).toHaveScreenshot(`transactions-tag-suggestions-${name}.png`, {
+          fullPage: true,
+        });
+      } finally {
+        // Their suggestions go with them.
+        const db = drizzle({ client: pool });
+        await db.delete(transactions).where(like(transactions.description, `${TAG_SUGGESTED}%`));
+        await db.delete(tags).where(eq(tags.name, TAG_SUGGESTED));
+        await pool.end();
+      }
     });
 
     // The list of the tag "wyjazd A": its chip in the filter, and the sums of

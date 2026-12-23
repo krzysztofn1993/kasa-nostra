@@ -9,8 +9,10 @@
 // paths and the Polish texts of `src/i18n/pl.ts`, and from the write modules
 // only types.
 
-import { bulkTagsTexts, tagPageTexts, tagTexts } from "@/i18n/pl";
+import { bulkTagsTexts, tagPageTexts, tagSuggestionTexts, tagTexts } from "@/i18n/pl";
 
+import type { TagSuggestionMark } from "../tag-suggestions/queries.ts";
+import type { TagSuggestionDecisionResult } from "../tag-suggestions/suggestion-write.ts";
 import {
   DATABASE_NOT_CONFIGURED_MESSAGE,
   NOT_FOUND_MESSAGE,
@@ -34,6 +36,8 @@ export type TransactionTagsActionState =
       message: string;
       /** The tags of the transaction after the write, in Polish order. */
       tags: TagSummary[];
+      /** Its pending suggestions of tags after the write, in Polish order. */
+      suggestions: TagSuggestionMark[];
     }
   | {
       status: "error";
@@ -51,6 +55,7 @@ export const initialTransactionTagsActionState: TransactionTagsActionState = { s
 export type TransactionTagsActionProblem =
   | Extract<AddTransactionTagResult, { ok: false }>["reason"]
   | Extract<RemoveTransactionTagResult, { ok: false }>["reason"]
+  | Extract<TagSuggestionDecisionResult, { ok: false }>["reason"]
   | "tag-missing"
   | "database-not-configured"
   | "write-failed";
@@ -68,6 +73,8 @@ function describeProblem(problem: TransactionTagsActionProblem): {
       return { message: tagTexts.nameTooLong(TAG_NAME_MAX_LENGTH), field: "tag" };
     case "tag-not-found":
       return { message: tagTexts.notFound };
+    case "not-pending":
+      return { message: tagSuggestionTexts.gone };
     case "transaction-not-found":
       return { message: NOT_FOUND_MESSAGE };
     case "database-not-configured":
@@ -84,13 +91,16 @@ export function transactionTagsErrorState(
   return { status: "error", ...describeProblem(problem) };
 }
 
+/** What a transaction has after a write: its tags and the suggestions left. */
+type TagsAfter = { tags: TagSummary[]; suggestions: TagSuggestionMark[] };
+
 /**
  * The state after the tag named `name` was added or removed, or after the
  * transaction had it (or lacked it) already, which is not an error.
  */
 export function transactionTagsSavedState(
   change: "add" | "remove",
-  { name, changed, tags }: { name: string; changed: boolean; tags: TagSummary[] },
+  { name, changed, tags, suggestions }: { name: string; changed: boolean } & TagsAfter,
 ): TransactionTagsActionState {
   const message =
     change === "add"
@@ -100,7 +110,17 @@ export function transactionTagsSavedState(
       : changed
         ? tagTexts.removed(name)
         : tagTexts.removeUnchanged(name);
-  return { status: "saved", message, tags };
+  return { status: "saved", message, tags, suggestions };
+}
+
+/** The state after the suggested tag named `name` was accepted or rejected. */
+export function tagSuggestionDecidedState(
+  decision: "accept" | "reject",
+  { name, tags, suggestions }: { name: string } & TagsAfter,
+): TransactionTagsActionState {
+  const message =
+    decision === "accept" ? tagTexts.added(name) : tagSuggestionTexts.rejected(name);
+  return { status: "saved", message, tags, suggestions };
 }
 
 /**

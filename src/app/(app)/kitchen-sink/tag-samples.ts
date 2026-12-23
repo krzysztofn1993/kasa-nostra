@@ -1,12 +1,14 @@
 // Made-up tags for the kitchen sink: one of each colour of the palette, named
 // as its colour; a name of the longest length; the tags of the field and of the
 // card "Tagi" of a transaction, with a refused name; rows of the list with
-// none, one and many tags; the filter by two tags; rows of a trip in two
+// none, one and many tags; suggested tags, one of each source, and rows with
+// one, two and four of them; the filter by two tags; rows of a trip in two
 // currencies; the tags of the page "Tagi" with the states of its forms; and the
 // confirmation of a change of the tags of many transactions.
 
 import { tagColorNames } from "@/i18n/pl";
 import { TagIdSchema, TransactionIdSchema } from "@/lib/ids";
+import type { TagSuggestionMark } from "@/lib/tag-suggestions/queries";
 import type { BulkTagChoice, SelectionTag } from "@/lib/tags/bulk-tags";
 import { TAG_COLORS, type TagColor } from "@/lib/tags/colors";
 import type { TagSummary, TagWithCount } from "@/lib/tags/queries";
@@ -83,6 +85,7 @@ const row = (
   reportingScopeOverride: null,
   hasComment: false,
   tags,
+  tagSuggestions: [],
   ...fields,
 });
 
@@ -94,6 +97,36 @@ export const sampleTaggedItems: TransactionListItem[] = [
     hasComment: true,
     hasPossibleDuplicate: true,
     reportingScopeOverride: "business",
+  }),
+];
+
+/** Suggested tags, one of each source, the last one with the long name. */
+export const sampleTagSuggestions: TagSuggestionMark[] = [
+  { tag: tripA, source: "exact_history" },
+  { tag: tripB, source: "similar_history" },
+  { tag: sampleLongTag, source: "model" },
+];
+
+/** The tag of the transaction those are suggested for. */
+export const sampleSuggestedForTags: TagSummary[] = [repair];
+
+/** Rows of the list with one, two (one with the long name) and four suggested tags. */
+export const sampleTagSuggestedItems: TransactionListItem[] = [
+  row(7, "Bilety na prom", [], { tagSuggestions: sampleTagSuggestions.slice(0, 1) }),
+  row(8, "Obiad w drodze", [repair], {
+    tagSuggestions: [
+      { tag: tripA, source: "exact_history" },
+      { tag: sampleLongTag, source: "similar_history" },
+    ],
+    reportingScopeOverride: "business",
+  }),
+  row(9, "Nocleg", [], {
+    tagSuggestions: [
+      { tag: tag(24, "wakacje", "tag_4"), source: "similar_history" },
+      { tag: tripA, source: "exact_history" },
+      { tag: tripB, source: "similar_history" },
+      { tag: sampleLongTag, source: "model" },
+    ],
   }),
 ];
 

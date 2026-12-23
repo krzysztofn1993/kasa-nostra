@@ -124,6 +124,7 @@ export async function addTransactionTagAction(
     name: added?.name ?? name ?? "",
     changed: result.changed,
     tags: result.tags,
+    suggestions: result.suggestions,
   });
 }
 
@@ -170,6 +171,7 @@ export async function removeTransactionTagAction(
     name: tag?.name ?? "",
     changed: result.changed,
     tags: result.tags,
+    suggestions: result.suggestions,
   });
 }
 

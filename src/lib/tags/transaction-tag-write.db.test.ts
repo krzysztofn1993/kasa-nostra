@@ -162,6 +162,7 @@ describe("addTransactionTag", () => {
         { id: boat, name: "łódka", color: "tag_2" },
         { id: sail, name: "żagle", color: "tag_1" },
       ],
+      suggestions: [],
     });
     expect(await tagNamesOf(transactionId)).toEqual(["łódka", "żagle"]);
     expect(await versions()).toEqual(before);
@@ -176,6 +177,7 @@ describe("addTransactionTag", () => {
       ok: true,
       changed: true,
       tags: [{ id: expect.any(String), name: "wyjazd A", color: "tag_1" }],
+      suggestions: [],
     });
     const [tag] = await db.select().from(tags);
     expect(await versions()).toEqual(before);
@@ -211,6 +213,7 @@ describe("addTransactionTag", () => {
         ok: true,
         changed: false,
         tags: [{ id: tag, name: "wyjazd A", color: "tag_1" }],
+        suggestions: [],
       });
     }
     expect(await everything()).toEqual(before);
@@ -267,6 +270,7 @@ describe("removeTransactionTag", () => {
       ok: true,
       changed: true,
       tags: [{ id: kept, name: "remont", color: "tag_2" }],
+      suggestions: [],
     });
     expect(await tagNamesOf(transactionId)).toEqual(["remont"]);
     expect(await db.select().from(tags)).toHaveLength(2);
@@ -282,6 +286,7 @@ describe("removeTransactionTag", () => {
       ok: true,
       changed: false,
       tags: [],
+      suggestions: [],
     });
     expect(await removeTransactionTag(db, { transactionId, tagId: missingTag })).toEqual({
       ok: false,
@@ -561,6 +566,22 @@ describe("the suggestions of the tags", () => {
       { transactionId: others[1], tagId: trip, source: "exact_history", status: "pending" },
     ]);
     expect(await historyOf()).toEqual([changedEntry(others[0], { added: [trip] })]);
+  });
+
+  it("gives the suggestions left to the transaction after a tag is put on or taken off", async () => {
+    const { others, trip } = await setUp();
+    const repair = await insertTag(db, "remont", "tag_2");
+    await db
+      .insert(tagSuggestions)
+      .values({ transactionId: others[0], tagId: repair, source: "model", status: "pending" });
+    const left = [{ tag: { id: repair, name: "remont", color: "tag_2" }, source: "model" }];
+    expect(
+      await addTransactionTag(db, { transactionId: others[0], tag: { id: trip } }),
+    ).toMatchObject({ ok: true, changed: true, suggestions: left });
+    // Taken off, it is rejected, so it is not among them.
+    expect(
+      await removeTransactionTag(db, { transactionId: others[0], tagId: trip }),
+    ).toMatchObject({ ok: true, changed: true, tags: [], suggestions: left });
   });
 
   it("ends those of a tag put on many, and of no other tag", async () => {
