@@ -6,6 +6,7 @@ import {
   type TaggedTransaction,
   type TagHistoryTransaction,
   tagReach,
+  tagsNear,
 } from "@/lib/tag-suggestions/history";
 
 const TRIP = TagIdSchema.parse("019a1b2c-3d4e-7f00-8a00-0000000000e1");
@@ -214,4 +215,18 @@ describe("historyTagCandidates", () => {
     // The transactions with the very text of a use, and no other.
     expect(candidates).toHaveLength(500);
   }, 30_000);
+});
+
+describe("tagsNear", () => {
+  it("keeps the tags that reach one of the days, and those without a use", () => {
+    const trip = { uses: [{ day: "2026-05-03" }, { day: "2026-05-07" }] };
+    const lastYear = { uses: [{ day: "2025-05-03" }, { day: "2025-05-07" }] };
+    const unused = { uses: [] };
+    const tags = [lastYear, unused, trip];
+    expect(tagsNear(tags, ["2026-05-14"])).toEqual([unused, trip]);
+    expect(tagsNear(tags, ["2026-05-15"])).toEqual([unused]);
+    // One day of the list is enough.
+    expect(tagsNear(tags, ["2026-07-01", "2026-04-26"])).toEqual([unused, trip]);
+    expect(tagsNear(tags, ["2025-05-14"])).toEqual([lastYear, unused]);
+  });
 });

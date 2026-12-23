@@ -32,6 +32,7 @@ import { uuidIn } from "../db/uuid-any.ts";
 import type { TagId, TransactionId } from "../ids.ts";
 import { lockTags } from "../tags/queries.ts";
 import { transactionVersion } from "../transactions/approval-sql.ts";
+import { effectiveDay } from "./effective-day.ts";
 import { type TagCandidate, historyTagCandidates, type TaggedTransaction } from "./history.ts";
 import { HISTORY_TAG_SOURCES } from "./sources.ts";
 
@@ -54,9 +55,6 @@ export type ApplyTagSuggestionsSummary = {
   unchanged: number;
   skippedChanged: number;
 };
-
-/** The day of a transaction: of the operation, or of the booking without one. */
-const effectiveDay = sql<string>`coalesce(${transactions.operationDate}, ${transactions.bookingDate})::text`;
 
 /** What the history compares of a transaction (`TagHistoryTransaction`). */
 const comparedFields = {

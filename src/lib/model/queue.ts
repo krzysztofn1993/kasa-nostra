@@ -4,8 +4,8 @@
 // while it waits; a job whose signal aborts while it waits leaves the line.
 //
 // The queue keeps the order within this process only. The model is asked by
-// two processes, the app (the chat) and the bank scheduler (the model pass of
-// the suggestions of categories), so a job may also pass a gate across
+// two processes, the app (the chat) and the bank scheduler (the passes of
+// the suggestions of categories and of tags), so a job may also pass a gate across
 // processes (`ModelGate`, the advisory lock of `gpu-lock.ts`) once its turn in
 // this process has come: it holds the gate while it runs and frees it after,
 // so the line of this process waits for the other process too.

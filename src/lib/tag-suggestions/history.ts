@@ -91,6 +91,23 @@ export function tagReach(uses: readonly { day: string }[]): TagReach | null {
   return { first: addDays(first, -margin), last: addDays(last, margin) };
 }
 
+/**
+ * The tags near the days `days`: those that may be suggested on one of them
+ * (`tagReach`), and those with no use yet, in the order given. The first and
+ * the last use of a tag are enough. The question to the model offers only
+ * these tags, and its answer can mean only these, so the tag of a trip a year
+ * ago is not taken for that of this one.
+ */
+export function tagsNear<T extends { uses: readonly { day: string }[] }>(
+  tags: readonly T[],
+  days: readonly string[],
+): T[] {
+  return tags.filter((tag) => {
+    const reach = tagReach(tag.uses);
+    return reach === null || days.some((day) => day >= reach.first && day <= reach.last);
+  });
+}
+
 /** The transactions a description is compared among: of one currency and direction; null for a zero amount. */
 function comparisonGroup(transaction: TagHistoryTransaction): string | null {
   if (transaction.amountMinor === 0n) {

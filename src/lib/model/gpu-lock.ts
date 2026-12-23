@@ -1,6 +1,6 @@
 // The gate across processes of the model queue (`ModelGate` of `queue.ts`):
-// one job of the app (the chat) and of the bank scheduler (the model pass of
-// the suggestions of categories) uses the model at a time, because the home
+// one job of the app (the chat) and of the bank scheduler (the passes of
+// the suggestions of categories and of tags) uses the model at a time, because the home
 // computer has one GPU. The gate is a PostgreSQL advisory lock of the session
 // with a fixed key, held on a connection of its own from the pool given from
 // outside, for as long as one job runs.

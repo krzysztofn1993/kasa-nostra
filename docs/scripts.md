@@ -19,6 +19,7 @@
 | `npm run bank:scheduler`       | Download from the banks at 8:00, 15:30 and 23:00 until stopped        |
 | `npm run e2e:manual`           | Start the made-up E2E data, fake bank and app for manual checks       |
 | `npm run chat:check`           | Ask the model the control questions of the chat on made-up data       |
+| `npm run tags:check`           | Ask the model about tags on made-up lists of transactions             |
 | `npm run auth:hash-password`   | Print the `ADMIN_PASSWORD_HASH` line                                  |
 
 `npm run test:e2e` starts the production build on port 3100 (or the port in
@@ -74,7 +75,7 @@ times, the number of connections, the numbers of each download, the numbers
 of the suggestions (`suggestions: created=… replaced=… …`, or `failed` with a
 code), those of the suggestions of tags (`tag suggestions: created=…
 withdrawn=… unchanged=… skipped_changed=…`, or `failed code=…`), the numbers
-of the model pass (below) and codes of errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
+of the model passes (below) and codes of errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
 Ctrl+C ends it after the current run and stops a model pass at once (a second one ends it at once).
 
 With `MODEL_BASE_URL` and `MODEL_NAME` (see
@@ -99,6 +100,39 @@ suggested=… no_suggestion=… invalid_answer=… skipped_changed=…`, with
 setting, and `model: not configured variables=…` when it has a problem. The
 rules page shows when the model last answered and how many transactions wait
 for it.
+
+After that the scheduler asks the same model about tags, over the last 90 days,
+whatever the category or state of the transactions: at most 20 questions an
+hour, 5 seconds apart, each under the same lock. One question holds a list of up
+to 30 transactions in the order of days, and neighbouring lists share 10, so a
+trip on the border of two is seen whole. "Pobierz teraz" does the same in the
+background for the lists with a new transaction, at most 5 questions. The
+model gets the day of each transaction, its description and the name of the other
+party, both with every run of 8 or more digits and every IBAN masked and cut at
+120 characters, the direction and the currency, and the names of the existing
+tags used near these days, at most 100; never an amount, an account number, an
+ID or a comment. It names the transactions of one event, such as a trip. When
+the name is that of a tag used near these days, or half of the group already has
+one, that tag is suggested for the others; otherwise at least 3 transactions
+become a proposal of a new tag, or join the one that waits. Nothing gets a tag
+without your click, and a group you rejected does not come back. A list is asked
+about again only when it holds a transaction the model has not seen. A list
+the model answers with an error is left for the next hour and the pass goes
+on; two errors in a row, or a model that cannot be reached or stays busy, end
+it. The log line is `tag model: questions=… suggested=… proposals=… extended=…
+dropped=… invalid_answer=… failed=…`, with `stopped code=…` when the pass ended
+early, and `tag model: off` or `tag model: not configured variables=…` as above.
 `npm run bank:scheduler -- --once` downloads once at once and ends, with a
 non-zero exit code when a download ended in an error of the app or the
 database (a failure of the suggestions does not change it).
+
+`npm run tags:check` asks the configured model about tags on three made-up
+lists, five times each: a trip among other expenses, ordinary expenses alone,
+and late expenses of a trip that has its tag. It uses the question of the app,
+so run it before you change the model or that question. It prints each answer
+with its time, and ends with a non-zero exit code when a trip misses or adds a
+transaction, ordinary expenses give a group, the late expenses do not get the
+name of the existing tag, or the model does not answer. It needs only
+`MODEL_BASE_URL` and `MODEL_NAME`, from the environment or `.env.local`, touches
+no database, and never runs in CI. It asks without the lock of the scheduler, so
+do not run it while a pass of the model runs.

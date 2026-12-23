@@ -40,6 +40,12 @@
 // - "Awaria modelu": waits `CATEGORY_DELAY_MS`, then answers 500;
 // - anything else: answers with text at once, which the app reads as no
 //   suggestion.
+// A question about tags (`buildTagRequest` of
+// `src/lib/tag-suggestions/model.ts`: the tool `propose_tag`, the user message a
+// list of transactions, one per line) is answered at once: it calls
+// `propose_tag` with the name `FAKE_TAG_NAME` and the keys of the transactions
+// whose description holds "Wyprawa próbna", or answers "brak" without a call
+// when the list has none.
 // `GET /calls` gives the number of requests to `/v1/messages` so far, for a
 // test that checks the model was never asked. It listens on 127.0.0.1 only.
 //
@@ -351,6 +357,29 @@ function categoryTurn(request: FakeRequest): Turn | null {
   return { kind: "text", text: FAKE_ANSWERS.other };
 }
 
+/** The tool of a question about tags. */
+const PROPOSE_TAG_TOOL = "propose_tag";
+
+/** The name the fake gives the transactions whose description holds `FAKE_TAG_TRIP`. */
+export const FAKE_TAG_NAME = "wyprawa próbna";
+const FAKE_TAG_TRIP = "Wyprawa próbna";
+
+/** The turn that answers a question about tags, or null when `request` is no such question. */
+function tagTurn(request: FakeRequest): Turn | null {
+  if (!(request.tools ?? []).some((tool) => tool.name === PROPOSE_TAG_TOOL)) {
+    return null;
+  }
+  const content = request.messages.find((message) => message.role === "user")?.content;
+  const keys = (typeof content === "string" ? content.split("\n") : []).flatMap((line) => {
+    // key | date | description | counterparty | direction | currency
+    const cells = line.split("|").map((cell) => cell.trim());
+    return /^t\d+$/.test(cells[0]) && (cells[2] ?? "").includes(FAKE_TAG_TRIP) ? [cells[0]] : [];
+  });
+  return keys.length === 0
+    ? { kind: "text", text: "brak" }
+    : { kind: "tool", call: { name: PROPOSE_TAG_TOOL, input: { name: FAKE_TAG_NAME, keys } } };
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -465,7 +494,9 @@ export function startFakeModelServer(options: { port: number }): Promise<FakeMod
         }
         const { question, toolResults, checkNotes, lastResult } = readConversation(parsed.data);
         const turn =
-          categoryTurn(parsed.data) ?? scriptedTurn(question, toolResults, checkNotes, lastResult);
+          categoryTurn(parsed.data) ??
+          tagTurn(parsed.data) ??
+          scriptedTurn(question, toolResults, checkNotes, lastResult);
         if (turn.kind === "status") {
           if (turn.delayMs !== undefined) {
             await sleep(turn.delayMs);

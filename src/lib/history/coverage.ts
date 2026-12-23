@@ -64,6 +64,7 @@ const TAG_WRITE = "src/lib/tags/tag-write.ts";
 const TRANSACTION_TAG_WRITE = "src/lib/tags/transaction-tag-write.ts";
 const TAG_SUGGESTION_APPLY_WRITE = "src/lib/tag-suggestions/apply-write.ts";
 const TAG_SUGGESTION_SETTLE_WRITE = "src/lib/tag-suggestions/settle-write.ts";
+const TAG_MODEL_ANSWER_WRITE = "src/lib/tag-suggestions/model-answer-write.ts";
 const TAG_SUGGESTION_WRITE = "src/lib/tag-suggestions/suggestion-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
@@ -427,6 +428,9 @@ export const historyExempt: readonly HistoryExemption[] = [
   // rejection keeps one away; neither changes the tags of a transaction.
   { module: TAG_SUGGESTION_APPLY_WRITE, fn: "applyTagSuggestions", reason: SUGGESTION_NOT_A_DECISION },
   { module: TAG_SUGGESTION_WRITE, fn: "rejectTagSuggestion", reason: SUGGESTION_NOT_A_DECISION },
+  // The answer of the model about a list of transactions, with the suggestions
+  // and the proposals of new tags it gave.
+  { module: TAG_MODEL_ANSWER_WRITE, fn: "recordTagModelAnswer", reason: SUGGESTION_NOT_A_DECISION },
   // The suggestions of tags ended by a tag put on, kept as rejected by a tag
   // taken off, or moved with the tags to the copy from the bank.
   { module: TAG_SUGGESTION_SETTLE_WRITE, fn: "settleTagsAdded", reason: PART_OF_A_WRITE },

@@ -16,7 +16,8 @@
 // (`suggestTags`), which never change its outcome;
 // unless the run of the categories failed, the new transactions of a download
 // (at most `MODEL_NOW_LIMIT`) and one added by "Dodaj" then go to the local model,
-// asked after the response (`startModelSuggestions`).
+// asked after the response (`startModelSuggestions`). A download then asks it
+// about tags as well, for the days with new transactions (`startTagModel`).
 //
 // The ID of the connection is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -78,6 +79,7 @@ import {
 import { nextSyncSlot } from "@/lib/banking/schedule";
 import { syncConnection } from "@/lib/banking/sync";
 import { setRedirectNotice } from "@/lib/redirect-notice-server";
+import { startTagModel } from "@/lib/tag-suggestions/model-after";
 import { suggestTags } from "@/lib/tag-suggestions/run";
 
 /** The name of a bank as the list of the intermediary gives it. */
@@ -352,6 +354,9 @@ export async function syncBankConnectionNow(connectionId: string): Promise<SyncA
     suggestions !== undefined && !suggestionsFailed(suggestions)
       ? await startModelSuggestions(db.db, done.result.insertedTransactionIds, MODEL_NOW_LIMIT)
       : undefined;
+  if (done.result.outcome === "succeeded") {
+    startTagModel(db.db, done.result.insertedTransactionIds);
+  }
   if (done.result.runId !== undefined) {
     revalidatePath("/", "layout");
   }
