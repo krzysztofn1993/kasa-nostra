@@ -4,7 +4,9 @@
 // adds one, saved at once with each choice: a tag picked or made in the field,
 // taken off by the button of its chip, or a suggested one added or rejected.
 // It shows the tags and suggestions of the last answer, and those of its props
-// again whenever the page gives new ones. While a write runs the controls are
+// again whenever the page gives new ones. A transaction on a pending proposal
+// of a new tag also has the link to its card, where the whole group is decided.
+// While a write runs the controls are
 // disabled, and after it the focus goes back to the field, unless the user has
 // moved on to something else.
 //
@@ -42,7 +44,7 @@ import {
   acceptTagSuggestionAction,
   rejectTagSuggestionAction,
 } from "@/lib/tag-suggestions/actions";
-import type { TagSuggestionMark } from "@/lib/tag-suggestions/queries";
+import type { TagProposalMark, TagSuggestionMark } from "@/lib/tag-suggestions/queries";
 import { addTransactionTagAction, removeTransactionTagAction } from "@/lib/tags/actions";
 import type { TagSummary } from "@/lib/tags/queries";
 import {
@@ -53,6 +55,7 @@ import { transactionsHref } from "@/lib/transactions/filters";
 
 import { TagChip } from "./tag-chip";
 import { TagInput } from "./tag-input";
+import { TagProposalLink } from "./tag-proposal-link";
 
 /** One change of the tags: the field of its form and which action takes it. */
 type TagChange =
@@ -139,17 +142,20 @@ function SuggestedTags({
 function TagEditorView({
   tags,
   suggestions,
+  proposal,
   allTags,
   state,
   pending,
   linked,
   onChange,
   onOpenChange,
+  onLeave,
   rootRef,
   fieldRef,
 }: {
   tags: readonly TagSummary[];
   suggestions: readonly TagSuggestionMark[];
+  proposal: TagProposalMark | null;
   allTags: readonly TagSummary[];
   state: TransactionTagsActionState;
   pending: boolean;
@@ -157,6 +163,7 @@ function TagEditorView({
   linked: boolean;
   onChange: (change: TagChange) => void;
   onOpenChange?: (open: boolean) => void;
+  onLeave?: () => void;
   rootRef?: RefObject<HTMLDivElement | null>;
   fieldRef?: RefObject<HTMLInputElement | null>;
 }) {
@@ -184,6 +191,11 @@ function TagEditorView({
       )}
       {suggestions.length > 0 && (
         <SuggestedTags suggestions={suggestions} pending={pending} onChange={onChange} />
+      )}
+      {proposal !== null && (
+        <div className="flex">
+          <TagProposalLink proposal={proposal} className="-ml-3" onClick={onLeave} />
+        </div>
       )}
       <div className="flex w-full max-w-sm flex-col gap-2">
         <Label htmlFor={id}>{tagTexts.addLabel}</Label>
@@ -239,11 +251,13 @@ function useFocusAfterWrite(
 }
 
 /**
- * The editor of the tags of a transaction. `tags` are its tags and
- * `suggestions` the ones suggested for it, as the page read them, and
- * `allTags` every tag there is. A panel around it gives
- * `fieldRef`, to put the focus in the field, and `onOpenChange`, called when
- * the suggestions of the field open or close; it must stay the same function.
+ * The editor of the tags of a transaction. `tags` are its tags,
+ * `suggestions` the ones suggested for it and `proposal` the pending proposal
+ * of a new tag it is on, as the page read them, and `allTags` every tag there
+ * is. A panel around it gives `fieldRef`, to put the focus in the field,
+ * `onOpenChange`, called when the suggestions of the field open or close (it
+ * must stay the same function), and `onLeave`, called when a link of the
+ * editor leads to another page.
  * With `linked`, on the page of the transaction, each chip leads to the list
  * filtered by its tag.
  */
@@ -251,18 +265,22 @@ export function TransactionTagEditor({
   transactionId,
   tags,
   suggestions,
+  proposal,
   allTags,
   linked = false,
   fieldRef: givenFieldRef,
   onOpenChange,
+  onLeave,
 }: {
   transactionId: TransactionId;
   tags: readonly TagSummary[];
   suggestions: readonly TagSuggestionMark[];
+  proposal: TagProposalMark | null;
   allTags: readonly TagSummary[];
   linked?: boolean;
   fieldRef?: RefObject<HTMLInputElement | null>;
   onOpenChange?: (open: boolean) => void;
+  onLeave?: () => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const ownFieldRef = useRef<HTMLInputElement>(null);
@@ -300,12 +318,14 @@ export function TransactionTagEditor({
     <TagEditorView
       tags={shown.now.tags}
       suggestions={shown.now.suggestions}
+      proposal={proposal}
       allTags={allTags}
       state={state}
       pending={pending}
       linked={linked}
       onChange={(change) => startTransition(() => dispatch(change))}
       onOpenChange={onOpenChange}
+      onLeave={onLeave}
       rootRef={rootRef}
       fieldRef={fieldRef}
     />
@@ -316,12 +336,14 @@ export function TransactionTagEditor({
 export function TransactionTagEditorPreview({
   tags,
   suggestions = [],
+  proposal = null,
   allTags,
   linked = false,
   state = initialTransactionTagsActionState,
 }: {
   tags: readonly TagSummary[];
   suggestions?: readonly TagSuggestionMark[];
+  proposal?: TagProposalMark | null;
   allTags: readonly TagSummary[];
   linked?: boolean;
   state?: TransactionTagsActionState;
@@ -330,6 +352,7 @@ export function TransactionTagEditorPreview({
     <TagEditorView
       tags={tags}
       suggestions={suggestions}
+      proposal={proposal}
       allTags={allTags}
       state={state}
       pending={false}

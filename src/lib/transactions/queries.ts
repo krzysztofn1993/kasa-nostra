@@ -62,7 +62,12 @@ import { inView } from "../reporting/view-sql.ts";
 import { type FixedPlanHint, readFixedPlanHints } from "../fixed-plan/queries.ts";
 import { normalizeText } from "../rules/normalize.ts";
 import type { Target } from "../rules/target.ts";
-import { readTagSuggestions, type TagSuggestionMark } from "../tag-suggestions/queries.ts";
+import {
+  readTagProposalMarks,
+  readTagSuggestions,
+  type TagProposalMark,
+  type TagSuggestionMark,
+} from "../tag-suggestions/queries.ts";
 import { readTransactionTags, type TagSummary } from "../tags/queries.ts";
 import { isSelectableCategory, taxLabelKey } from "./classification-approval.ts";
 import type { ClassificationState } from "./classification-state.ts";
@@ -123,6 +128,8 @@ export type TransactionListItem = Pick<
   tags: TagSummary[];
   /** The pending suggestions of tags, in Polish order of the names. */
   tagSuggestions: TagSuggestionMark[];
+  /** The pending proposal of a new tag it is on, or null. */
+  tagProposal: TagProposalMark | null;
 };
 
 /**
@@ -588,13 +595,22 @@ export async function listTransactions(
     .offset((shown - 1) * TRANSACTIONS_PAGE_SIZE);
 
   const ids = rows.map((row) => row.id);
-  const [parts, pairs, suggestions, fixedPlanHints, tags, tagSuggestions] = await Promise.all([
+  const [
+    parts,
+    pairs,
+    suggestions,
+    fixedPlanHints,
+    tags,
+    tagSuggestions,
+    tagProposals,
+  ] = await Promise.all([
     readParts(db, ids),
     readPairs(db, ids),
     readSuggestionMarks(db, ids),
     readFixedPlanHints(db, ids),
     readTransactionTags(db, ids),
     readTagSuggestions(db, ids),
+    readTagProposalMarks(db, ids),
   ]);
 
   const partsByTransaction = new Map<TransactionId, typeof parts>();
@@ -622,6 +638,7 @@ export async function listTransactions(
       quickApproval: quickApprovalRow(row.state, own, fixedPlanHints.get(row.id) ?? null),
       tags: tags.get(row.id) ?? [],
       tagSuggestions: tagSuggestions.get(row.id) ?? [],
+      tagProposal: tagProposals.get(row.id) ?? null,
     };
   });
 
@@ -735,12 +752,13 @@ export async function getTransaction(
     return null;
   }
 
-  const [parts, pairs, categorySuggestion, tags, tagSuggestions] = await Promise.all([
+  const [parts, pairs, categorySuggestion, tags, tagSuggestions, tagProposals] = await Promise.all([
     readPartDetails(db, id),
     readPairs(db, [id]),
     getCurrentCategorySuggestion(db, id),
     readTransactionTags(db, [id]),
     readTagSuggestions(db, [id]),
+    readTagProposalMarks(db, [id]),
   ]);
   const otherIds = pairs.map((pair) =>
     pair.firstTransactionId === id ? pair.secondTransactionId : pair.firstTransactionId,
@@ -843,6 +861,7 @@ export async function getTransaction(
     categorySuggestion,
     tags: tags.get(id) ?? [],
     tagSuggestions: tagSuggestions.get(id) ?? [],
+    tagProposal: tagProposals.get(id) ?? null,
   };
 }
 

@@ -1,6 +1,7 @@
 // The tags: a table on wide screens and cards on a phone, each with its chip,
 // the number of its transactions, which leads to the list filtered by the tag,
-// and a link to its edit page. Takes the data as props and reads nothing, so
+// and a link to its edit page, and above it, or above the empty state, the link
+// to the proposals of tags. Takes the data as props and reads nothing, so
 // the kitchen sink can show it with made-up rows.
 
 import { ArrowLeftRight, Hash, Pencil } from "lucide-react";
@@ -25,7 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { tagPageTexts } from "@/i18n/pl";
+import { tagPageTexts, tagProposalTexts } from "@/i18n/pl";
 import type { TagWithCount } from "@/lib/tags/queries";
 import { transactionsHref } from "@/lib/transactions/filters";
 
@@ -34,6 +35,18 @@ import { TagChip } from "./tag-chip";
 /** The address of the edit page of a tag. */
 export function tagEditHref(id: TagWithCount["id"]): string {
   return `/tags/${id}/edit`;
+}
+
+/** The link to the page of the proposals with the number of its cards, also when there are none. */
+export function TagProposalsLink({ count }: { count: number }) {
+  return (
+    <Link
+      href="/tags/proposals"
+      className="inline-flex min-h-11 w-fit items-center text-sm underline underline-offset-4 hover:text-primary md:min-h-10"
+    >
+      {tagProposalTexts.link(count)}
+    </Link>
+  );
 }
 
 /** The number of transactions, a link to them when there are any, named after the tag for a screen reader. */

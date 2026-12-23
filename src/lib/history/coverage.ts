@@ -66,6 +66,7 @@ const TAG_SUGGESTION_APPLY_WRITE = "src/lib/tag-suggestions/apply-write.ts";
 const TAG_SUGGESTION_SETTLE_WRITE = "src/lib/tag-suggestions/settle-write.ts";
 const TAG_MODEL_ANSWER_WRITE = "src/lib/tag-suggestions/model-answer-write.ts";
 const TAG_SUGGESTION_WRITE = "src/lib/tag-suggestions/suggestion-write.ts";
+const TAG_PROPOSAL_WRITE = "src/lib/tag-suggestions/proposal-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -284,6 +285,18 @@ export const historyCoverage: readonly HistoryCoverage[] = [
     fn: "acceptTagSuggestion",
     kinds: ["transaction_tags_changed"],
   },
+  // The same about a whole group: the ticked transactions each get an entry,
+  // the others are rejected without one. The tag of a proposal may be made here.
+  {
+    module: TAG_PROPOSAL_WRITE,
+    fn: "acceptTagProposal",
+    kinds: ["tag_created", "transaction_tags_changed"],
+  },
+  {
+    module: TAG_PROPOSAL_WRITE,
+    fn: "decideTagSuggestions",
+    kinds: ["transaction_tags_changed"],
+  },
   // An approved suggestion is an approval of a category of a transaction
   // without parts, with the source `manual` and the source of the suggestion
   // in its details: always the first parts of the transaction.
@@ -428,6 +441,7 @@ export const historyExempt: readonly HistoryExemption[] = [
   // rejection keeps one away; neither changes the tags of a transaction.
   { module: TAG_SUGGESTION_APPLY_WRITE, fn: "applyTagSuggestions", reason: SUGGESTION_NOT_A_DECISION },
   { module: TAG_SUGGESTION_WRITE, fn: "rejectTagSuggestion", reason: SUGGESTION_NOT_A_DECISION },
+  { module: TAG_PROPOSAL_WRITE, fn: "rejectTagProposal", reason: SUGGESTION_NOT_A_DECISION },
   // The answer of the model about a list of transactions, with the suggestions
   // and the proposals of new tags it gave.
   { module: TAG_MODEL_ANSWER_WRITE, fn: "recordTagModelAnswer", reason: SUGGESTION_NOT_A_DECISION },

@@ -7,15 +7,22 @@ import { useEffect } from "react";
 // the page, so it lands at the end of the skeleton. Rendered outside that
 // boundary, this waits for the element of the anchor to appear and scrolls it
 // to the top of the viewport (its `scroll-margin` kept), smoothly unless the
-// user prefers reduced motion. It never takes the scroll back from a user who
-// scrolled or acted on the page meanwhile, and acts once per page visit.
+// user prefers reduced motion. With a `prefix` it takes any anchor that starts
+// with it, for content that holds one element per record. On a second visit the
+// page comes back with its old content, hidden while the new one streams in, so
+// it waits for the element to be shown, too. It never takes the scroll back
+// from a user who scrolled or acted on the page meanwhile, and acts once per
+// page visit.
 
 /** The inputs of a user who scrolls or acts on the page. */
 const USER_INPUT_EVENTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 
-export function ScrollToHash({ id }: { id: string }) {
+export function ScrollToHash(props: { id: string } | { prefix: string }) {
+  const expected = "id" in props ? props.id : props.prefix;
+  const whole = "id" in props;
   useEffect(() => {
-    if (window.location.hash !== `#${id}`) {
+    const id = window.location.hash.slice(1);
+    if (whole ? id !== expected : !id.startsWith(expected)) {
       return;
     }
     let done = false;
@@ -29,7 +36,8 @@ export function ScrollToHash({ id }: { id: string }) {
     }
     function tryScroll() {
       const target = done ? null : document.getElementById(id);
-      if (target === null) {
+      // One in a hidden part of the page has no box to scroll to.
+      if (target === null || target.getClientRects().length === 0) {
         return;
       }
       stop();
@@ -41,9 +49,15 @@ export function ScrollToHash({ id }: { id: string }) {
     }
     tryScroll();
     if (!done) {
-      observer.observe(document.body, { childList: true, subtree: true });
+      // React hides and shows a part of the page by the style of its elements.
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["style"],
+      });
     }
     return stop;
-  }, [id]);
+  }, [expected, whole]);
   return null;
 }

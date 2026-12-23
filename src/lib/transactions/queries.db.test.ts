@@ -10,6 +10,8 @@ import {
   categorySuggestions,
   legacyTransactionSources,
   possibleDuplicates,
+  tagProposalItems,
+  tagProposals,
   tagSuggestions,
   transactionBankSources,
   transactionParts,
@@ -194,6 +196,7 @@ describe("listTransactions", () => {
         quickApproval: null,
         tags: [],
         tagSuggestions: [],
+        tagProposal: null,
       },
     ]);
   });
@@ -1336,7 +1339,40 @@ describe("getTransaction", () => {
           source: "exact_history",
         },
       ],
+      tagProposal: null,
     });
+  });
+
+  it("gives each row and the details the pending proposal of a tag it is on, not a decided one", async () => {
+    const account = await insertAccount(db);
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const ids: TransactionId[] = [];
+    for (const bookingDate of ["2026-04-03", "2026-04-02", "2026-04-01"]) {
+      ids.push(await insertTransaction(account, category, { bookingDate, amountMinor: -100n }));
+    }
+    const [waiting, rejected, none] = ids;
+    const [pending, decided] = await db
+      .insert(tagProposals)
+      .values([
+        { name: "wyprawa 04.2026" },
+        { name: "remont 04.2026", status: "rejected", decidedAt: new Date() },
+      ])
+      .returning({ id: tagProposals.id });
+    await db.insert(tagProposalItems).values([
+      { proposalId: decided.id, transactionId: waiting },
+      { proposalId: pending.id, transactionId: waiting },
+      { proposalId: decided.id, transactionId: rejected },
+    ]);
+
+    const mark = { id: pending.id, name: "wyprawa 04.2026" };
+    const { items } = await listTransactions(db, {}, 1);
+    expect(items.map((item) => [item.id, item.tagProposal])).toEqual([
+      [waiting, mark],
+      [rejected, null],
+      [none, null],
+    ]);
+    expect((await getTransaction(db, waiting))?.tagProposal).toEqual(mark);
+    expect((await getTransaction(db, rejected))?.tagProposal).toBeNull();
   });
 
   it("gives null dates, scope and source kind for a bare transaction without a trace", async () => {
@@ -1359,6 +1395,7 @@ describe("getTransaction", () => {
       parts: [],
       tags: [],
       tagSuggestions: [],
+      tagProposal: null,
     });
   });
 

@@ -11,7 +11,8 @@
 // approval). Under the description of every row stand "Tagi", which opens the
 // panel of its tags, and its tags as chips, then a button for each suggested
 // tag, which puts it on (`src/components/tags/row-tags.tsx`, which also moves
-// the focus after the panel and after a suggestion). Under the rows stand the number
+// the focus after the panel and after a suggestion), and "nowy tag?", which
+// leads to the card of the proposal of a new tag the row is on. Under the rows stand the number
 // of the listed transactions and their sums in each currency, of every page.
 // Takes the data as props and reads nothing, so the kitchen sink can show it
 // with made-up rows.
@@ -25,6 +26,7 @@ import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
 import { RowTagsButton, RowTagsProvider, RowTagSuggestions } from "@/components/tags/row-tags";
 import { TagChip } from "@/components/tags/tag-chip";
+import { TagProposalLink } from "@/components/tags/tag-proposal-link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Term } from "@/components/ui/term";
@@ -177,10 +179,11 @@ function DescriptionLink({
 /**
  * "Tagi" of a row and its tags, all of them, wrapped next to the button. The
  * margins let the button keep its touch height in a line hardly higher than
- * the chips; under them the suggested tags, nothing without one. The chips are
- * no links and both lines lie under the link that covers a card, so there a
- * press on them opens the transaction; only the buttons are raised above that
- * link, or above the press areas of the terms in a table (`buttonClassName`).
+ * the chips; under them the suggested tags and the link to the proposal of a
+ * new one, nothing without them. The chips are no links and the lines lie under
+ * the link that covers a card, so there a press on them opens the transaction;
+ * only the buttons and that link are raised above it, or above the press areas
+ * of the terms in a table (`buttonClassName`).
  */
 function RowTags({
   item,
@@ -200,6 +203,7 @@ function RowTags({
     currency: item.currency,
     tags: item.tags,
     tagSuggestions: item.tagSuggestions,
+    tagProposal: item.tagProposal,
   };
   return (
     <>
@@ -223,6 +227,14 @@ function RowTags({
         )}
       </div>
       <RowTagSuggestions transaction={transaction} index={index} buttonClassName={buttonClassName} />
+      {item.tagProposal !== null && (
+        <div className="flex max-w-full">
+          <TagProposalLink
+            proposal={item.tagProposal}
+            className={cn("-my-1.5 -ml-3", buttonClassName)}
+          />
+        </div>
+      )}
     </>
   );
 }
@@ -539,7 +551,12 @@ export function TransactionList({
 }) {
   const position: ListPosition = { filters, page };
   const pageIds = items.map((item) => item.id);
-  const rowTags = items.map(({ id, tags, tagSuggestions }) => ({ id, tags, tagSuggestions }));
+  const rowTags = items.map(({ id, tags, tagSuggestions, tagProposal }) => ({
+    id,
+    tags,
+    tagSuggestions,
+    tagProposal,
+  }));
   const rows: QuickApprovalRowState[] = items.map((item) => ({
     id: item.id,
     key: quickApprovalRowKey(item),

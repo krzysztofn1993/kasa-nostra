@@ -1,29 +1,53 @@
 "use server";
 
-// The decisions about one suggested tag as Server Actions, for the editor of
-// the tags of a transaction (`src/components/tags/transaction-tag-editor.tsx`)
-// and, accepting only, for its row of the list
-// (`src/components/tags/row-tags.tsx`), over `suggestion-write.ts`. Each takes
-// the session first, then the form parsed, the database, the write and a
-// Polish message, answers with the tags and the suggestions of the transaction
-// after the write, and never navigates.
+// The decisions about suggested tags as Server Actions. About one, for the
+// editor of the tags of a transaction
+// (`src/components/tags/transaction-tag-editor.tsx`) and, accepting only, for
+// its row of the list (`src/components/tags/row-tags.tsx`), over
+// `suggestion-write.ts`; the answer has the tags and the suggestions of the
+// transaction after the write. About a whole group, for a card of the page of
+// the proposals (`src/components/tags/tag-proposals.tsx`), over
+// `proposal-write.ts`. Each takes the session first, then the form parsed, the
+// database, the write and a Polish message, and never navigates.
 //
-// The history learns from both decisions, so a write then runs the suggestions
-// of that tag for every transaction (`suggestTags`), which never changes its
-// outcome, and refreshes every page. A suggestion that is no longer pending
-// means the page is out of date, so that refusal refreshes the pages too.
+// The history learns from the decisions about an existing tag, so such a write
+// then runs the suggestions of that tag for every transaction (`suggestTags`),
+// which never changes its outcome, and refreshes every page. A suggestion or a
+// proposal that is no longer as the page shows it means the page is out of
+// date, so that refusal refreshes the pages too.
 //
-// The ID of the transaction is bound by the caller; like the field it comes
-// from the browser and is parsed here. Nothing from the form is logged.
+// The ID of the transaction, the proposal or the tag is bound by the caller;
+// like the fields it comes from the browser and is parsed here. Nothing from
+// the form is logged.
 
 import "server-only";
 
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { verifySession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
-import { TagIdSchema, TransactionIdSchema } from "@/lib/ids";
+import {
+  type TagId,
+  TagIdSchema,
+  TagProposalIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
+import { TAG_PROPOSAL_MAX_ITEMS } from "@/lib/tag-suggestions/group";
+import {
+  isStaleCard,
+  tagGroupDecidedState,
+  type TagProposalActionProblem,
+  type TagProposalActionState,
+  tagProposalErrorState,
+  tagProposalRejectedState,
+} from "@/lib/tag-suggestions/proposal-action-state";
+import {
+  acceptTagProposal,
+  decideTagSuggestions,
+  rejectTagProposal,
+} from "@/lib/tag-suggestions/proposal-write";
 import { suggestTags } from "@/lib/tag-suggestions/run";
 import { acceptTagSuggestion, rejectTagSuggestion } from "@/lib/tag-suggestions/suggestion-write";
 import { getTag } from "@/lib/tags/queries";
@@ -105,4 +129,152 @@ export async function rejectTagSuggestionAction(
   formData: FormData,
 ): Promise<TransactionTagsActionState> {
   return decide("reject", transactionId, formData);
+}
+
+// A card has at most `TAG_PROPOSAL_MAX_ITEMS` transactions. A list that is
+// longer or holds a malformed ID is no list of a card, so it is null.
+const CardIdsSchema = z.array(TransactionIdSchema).max(TAG_PROPOSAL_MAX_ITEMS).nullable().catch(null);
+
+const CardFormSchema = z.object({
+  name: z.string().catch(""),
+  shown: CardIdsSchema,
+  ticked: CardIdsSchema,
+});
+
+/** The fields of a card: the name typed, every transaction it showed and the ticked ones. */
+function parseCard(formData: FormData): z.output<typeof CardFormSchema> {
+  return CardFormSchema.parse({
+    name: formData.get("name"),
+    shown: formData.getAll("shown"),
+    ticked: formData.getAll("ticked"),
+  });
+}
+
+/** The refusal of a decision about a card, with the pages refreshed when the card was out of date. */
+function refuseCard(problem: TagProposalActionProblem): TagProposalActionState {
+  if (isStaleCard(problem)) {
+    refreshPages();
+  }
+  return tagProposalErrorState(problem);
+}
+
+/** Runs the suggestions of the tag again and refreshes the pages, after a decision about a group. */
+async function afterGroup(db: NodePgDatabase, tagId: TagId): Promise<void> {
+  await suggestTags(db, { scope: "all", tagIds: [tagId] }, "tags_changed");
+  refreshPages();
+}
+
+/**
+ * Accepts the proposal of a new tag for the ticked transactions and rejects
+ * the tag for the others. Fields: `name`, `shown` and `ticked`, one for each
+ * transaction.
+ */
+export async function acceptTagProposalAction(
+  proposalId: string,
+  _prev: TagProposalActionState,
+  formData: FormData,
+): Promise<TagProposalActionState> {
+  await verifySession();
+
+  const id = TagProposalIdSchema.safeParse(proposalId);
+  const { name, shown, ticked } = parseCard(formData);
+  if (!id.success) {
+    return refuseCard("not-found");
+  }
+  if (shown === null || ticked === null) {
+    return refuseCard("items-changed");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return refuseCard("database-not-configured");
+  }
+  const result = await tryWrite(
+    () => acceptTagProposal(db.db, { proposalId: id.data, name, shown, ticked }),
+    "Accepting a proposal of a tag failed:",
+  );
+  if (result === null) {
+    return refuseCard("write-failed");
+  }
+  if (!result.ok) {
+    return refuseCard(result.reason);
+  }
+  await afterGroup(db.db, result.tag.id);
+  return tagGroupDecidedState(result.tag.name, { ...result, ticked: ticked.length });
+}
+
+/** Rejects the proposal of a new tag for good. Field: `shown`, one for each transaction. */
+export async function rejectTagProposalAction(
+  proposalId: string,
+  _prev: TagProposalActionState,
+  formData: FormData,
+): Promise<TagProposalActionState> {
+  await verifySession();
+
+  const id = TagProposalIdSchema.safeParse(proposalId);
+  const { shown } = parseCard(formData);
+  if (!id.success) {
+    return refuseCard("not-found");
+  }
+  if (shown === null) {
+    return refuseCard("items-changed");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return refuseCard("database-not-configured");
+  }
+  const result = await tryWrite(
+    () => rejectTagProposal(db.db, { proposalId: id.data, shown }),
+    "Rejecting a proposal of a tag failed:",
+  );
+  if (result === null) {
+    return refuseCard("write-failed");
+  }
+  if (!result.ok) {
+    return refuseCard(result.reason);
+  }
+  refreshPages();
+  return tagProposalRejectedState(result.name);
+}
+
+/**
+ * Decides the suggestions of an existing tag: puts it on the ticked
+ * transactions and rejects it for the others, for all without a ticked one.
+ * Fields: `shown` and `ticked`, one for each transaction.
+ */
+export async function decideTagSuggestionsAction(
+  tagId: string,
+  _prev: TagProposalActionState,
+  formData: FormData,
+): Promise<TagProposalActionState> {
+  await verifySession();
+
+  const id = TagIdSchema.safeParse(tagId);
+  const { shown, ticked } = parseCard(formData);
+  if (!id.success) {
+    return refuseCard("not-found");
+  }
+  if (shown === null || ticked === null) {
+    return refuseCard("items-changed");
+  }
+  const db = getDb();
+  if (!db.ok) {
+    return refuseCard("database-not-configured");
+  }
+  const attempt = await tryWrite(
+    async () => ({
+      // Its name for the toast.
+      tag: await getTag(db.db, id.data),
+      result: await decideTagSuggestions(db.db, { tagId: id.data, shown, ticked }),
+    }),
+    "Deciding about the suggestions of a tag failed:",
+  );
+  if (attempt === null) {
+    return refuseCard("write-failed");
+  }
+  const { tag, result } = attempt;
+  if (!result.ok) {
+    return refuseCard(result.reason);
+  }
+  await afterGroup(db.db, id.data);
+  return tagGroupDecidedState(tag?.name ?? "", { ...result, ticked: ticked.length });
 }

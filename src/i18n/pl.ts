@@ -457,6 +457,7 @@ export type TermKey =
   | "personOverridden"
   | "tag"
   | "tagSuggestion"
+  | "tagProposal"
   | "listSum"
   | "sourceTrace"
   | "parts"
@@ -701,6 +702,8 @@ export const termGlossary = {
   tag: "Własne oznaczenie całej transakcji, jak „wyjazd A”; jedna transakcja może mieć wiele tagów. Tag nie należy do kategorii jak etykieta i nie zmienia sum w raportach.",
   tagSuggestion:
     "Tag, który aplikacja proponuje transakcji, bo mają go transakcje z takim samym albo podobnym opisem z tego czasu, albo wskazał go model lokalny. Nic się nie zmieni, dopóki go nie dodasz, a odrzucony nie wróci do tej transakcji.",
+  tagProposal:
+    "Grupa transakcji z jednym tagiem do decyzji: nowym, który model lokalny proponuje na przykład dla wyjazdu, albo istniejącym, podpowiedzianym kilku transakcjom. Nic się nie zmieni, dopóki nie zatwierdzisz, a transakcje bez zaznaczenia nie dostaną tego tagu ani jego podpowiedzi.",
   listSum:
     "Suma pełnych kwot wszystkich transakcji z listy, ze wszystkich jej stron, także niezatwierdzonych i przelewów między własnymi kontami. Dlatego może się różnić od sum w raportach.",
   "transactionOrigin.legacy_migration":
@@ -1220,6 +1223,81 @@ export const tagSuggestionTexts = {
   rejected: (name: string) =>
     `Odrzucono podpowiedziany tag „${name}”. Nie wróci do tej transakcji.`,
   gone: "Tej podpowiedzi już nie ma. Strona pokazuje teraz aktualne tagi i podpowiedzi.",
+} as const;
+
+/**
+ * The page "Propozycje tagów": a card for each new tag the model proposed for
+ * a group of transactions, and for each existing tag with pending
+ * suggestions, decided for all of its transactions or some; and the ways to it.
+ */
+export const tagProposalTexts = {
+  title: "Propozycje tagów",
+  description:
+    "Każda karta to jeden tag dla grupy transakcji. Odznacz te, do których tag nie pasuje, i zatwierdź, albo odrzuć całą kartę.",
+  back: "← Tagi",
+  /** The link of the page "Tagi", with the number of cards. */
+  link: (count: number) => `Propozycje tagów (${count})`,
+  /** The link of a transaction to the card it is on, before the proposed name. */
+  mark: "nowy tag?",
+  listName: "Propozycje tagów",
+  loading: "Ładowanie propozycji tagów",
+  /** The kind of a card, before the name of its tag in the heading. */
+  newTag: "Nowy tag:",
+  existingTag: "Istniejący tag:",
+  /** The number of the transactions of a card, before their days. */
+  transactions: (count: number) => pluralForm(count, "transakcja", "transakcje", "transakcji"),
+  /** A card that shows only the newest ones. */
+  cut: (shown: number, total: number) =>
+    `Karta pokazuje ${shown} najnowszych z ${total} transakcji i tylko o nich zdecydujesz. Pozostałe pojawią się po tej decyzji.`,
+  nameLabel: "Nazwa nowego tagu",
+  nameNote: "Możesz ją zmienić. Jeśli jest już tag o tej nazwie, transakcje dostaną właśnie jego.",
+  /** The name of the list of the transactions of a card. */
+  itemsName: (name: string) => `Transakcje do tagu „${name}”`,
+  /** The checkbox of a transaction, named by its description and day. */
+  tick: (rowName: string) => `Dodaj tag: ${rowName}`,
+  /** What "Zatwierdź" will do, over the buttons; "do" and "dla" take the genitive, "transakcji" for every number. */
+  effect: (kind: "new" | "existing", ticked: number, unticked: number) => {
+    if (ticked === 0) {
+      return "Nic nie jest zaznaczone: zaznacz co najmniej jedną transakcję albo odrzuć całą kartę.";
+    }
+    const accepted =
+      kind === "new"
+        ? `„Zatwierdź” utworzy ten tag i doda go do ${ticked} transakcji.`
+        : `„Zatwierdź” doda ten tag do ${ticked} transakcji.`;
+    return unticked === 0
+      ? accepted
+      : `${accepted} Niezaznaczone (${unticked}): tag zostanie dla nich odrzucony i nie wróci jako podpowiedź.`;
+  },
+  /** What "Odrzuć" will do. */
+  rejectEffect: {
+    new: "„Odrzuć” nie utworzy tagu, a ta grupa nie wróci, także pod inną nazwą.",
+    existing: "„Odrzuć” odrzuci ten tag dla wszystkich transakcji z karty.",
+  },
+  accept: (ticked: number) => `Zatwierdź (${ticked})`,
+  acceptName: (ticked: number, name: string) => `Zatwierdź (${ticked}): ${name}`,
+  accepting: "Zatwierdzanie…",
+  reject: "Odrzuć",
+  rejectName: (name: string) => `Odrzuć: ${name}`,
+  rejecting: "Odrzucanie…",
+  emptyTitle: "Brak propozycji tagów",
+  emptyDescription:
+    "Nowy tag zaproponuje model lokalny, gdy zauważy co najmniej 3 transakcje z jednego wydarzenia, na przykład wyjazdu. Pojawią się tu też istniejące tagi podpowiedziane transakcjom.",
+  emptyAction: "Wróć do tagów",
+  /** What a decision did. */
+  accepted: (name: string, changed: number, rejected: number) =>
+    (changed === 0
+      ? `Bez zmian: zaznaczone transakcje mają już tag „${name}”.`
+      : `Dodano tag „${name}” do ${changed} transakcji.`) +
+    (rejected === 0 ? "" : ` Odrzucono go dla ${rejected} transakcji.`),
+  rejectedNew: (name: string) => `Odrzucono propozycję tagu „${name}”. Ta grupa nie wróci.`,
+  rejectedExisting: (name: string, rejected: number) =>
+    `Odrzucono tag „${name}” dla ${rejected} transakcji. Nie wróci do nich jako podpowiedź.`,
+  /** Why a decision wrote nothing; the page shows the current cards then. */
+  gone: "Tej propozycji już nie ma. Strona pokazuje teraz aktualne propozycje.",
+  decided: "O tej propozycji już zdecydowano. Strona pokazuje teraz aktualne propozycje.",
+  itemsChanged:
+    "Transakcje tej karty zmieniły się od otwarcia strony, więc nic się nie zapisało. Sprawdź je i zdecyduj jeszcze raz.",
+  nothingTicked: "Zaznacz co najmniej jedną transakcję albo odrzuć całą kartę.",
 } as const;
 
 /** The change of the tags of many chosen transactions: its link on the bar of the list and its page. */

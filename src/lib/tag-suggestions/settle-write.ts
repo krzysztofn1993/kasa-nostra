@@ -44,7 +44,10 @@ export async function settleTagsAdded(
     );
 }
 
-/** Keeps each tag just taken off as rejected for its transaction. */
+/**
+ * Keeps each tag as rejected for its transaction: one just taken off, or one
+ * turned down there by a decision about a group (`proposal-write.ts`).
+ */
 export async function settleTagsRemoved(
   tx: DbTransaction,
   links: readonly TagLink[],

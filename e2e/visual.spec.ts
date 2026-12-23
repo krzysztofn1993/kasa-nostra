@@ -13,6 +13,8 @@ import {
   categories,
   classificationRules,
   modelSuggestionAttempts,
+  tagProposalItems,
+  tagProposals,
   tags,
   tagSuggestions,
   transactionParts,
@@ -27,15 +29,16 @@ import { closeToasts } from "./toast";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data; the states of the chat, of
-// the proposals, of the rules, of the suggestions and of the tags also on
-// their own), the chat with an empty conversation, the proposals with none
-// open (no spec leaves one open, so no count is in the menu of any capture),
+// the proposals, of the rules, of the suggestions, of the tags and of the
+// proposals of tags also on their own), the chat with an empty conversation,
+// the proposals with none open (no spec leaves one open, so no count is in the menu of any capture),
 // the transaction list (also filtered, filtered by a tag with its sums in two
 // currencies, with tags, the open panel of the tags of a row and the
 // confirmation of a change of the tags of two transactions, the rows with
 // suggested tags on two transactions the test writes in a month no other spec
-// opens and deletes after, and the rows with a pending suggestion and the
-// confirmation of an approval of suggestions on two transactions and a rule,
+// opens and deletes after, the proposals of tags with a new tag and an existing
+// one on four transactions written and deleted in the same way, and the rows
+// with a pending suggestion and the confirmation of an approval of suggestions on two transactions and a rule,
 // written and deleted in the same way), the history (also of one transaction and of one batch),
 // the month overview (with the plan of its month), the budget of a month (also
 // with the editor of its plan open, and with the pool, a root category group
@@ -262,6 +265,44 @@ async function insertTagSuggestedTransactions(pool: pg.Pool): Promise<void> {
   );
 }
 
+/** What the test of the proposals of tags names its transactions and its tags. */
+const TAG_PROPOSED = "Wyprawa e2e";
+
+/** Writes a proposal of a new tag on three transactions, and an existing tag suggested for a fourth. */
+async function insertTagProposals(pool: pg.Pool): Promise<void> {
+  const db = drizzle({ client: pool });
+  const [account] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "bank 1"));
+  const rows = await db
+    .insert(transactions)
+    .values(
+      [-1890n, -2340n, -12000n, -560n].map((amountMinor, index) => ({
+        accountId: account.id,
+        bookingDate: `2023-12-1${4 - index}`,
+        amountMinor,
+        description: `${TAG_PROPOSED} ${index + 1}`,
+        origin: "manual" as const,
+      })),
+    )
+    .returning({ id: transactions.id });
+  const [proposal] = await db
+    .insert(tagProposals)
+    .values({ name: `${TAG_PROPOSED} 12.2023` })
+    .returning({ id: tagProposals.id });
+  await db
+    .insert(tagProposalItems)
+    .values(rows.slice(0, 3).map((row) => ({ proposalId: proposal.id, transactionId: row.id })));
+  const tagId = await insertTag(db, TAG_PROPOSED, "tag_4");
+  await db.insert(tagSuggestions).values({
+    transactionId: rows[3].id,
+    tagId,
+    source: "exact_history",
+    status: "pending",
+  });
+}
+
 /** Opens the details of a transaction on the first page of the list. */
 async function openDetails(page: Page, description: string): Promise<void> {
   await page.goto("/transactions");
@@ -447,6 +488,22 @@ for (const [name, viewport] of [
         }),
       ).toBeVisible();
       await expect(tags).toHaveScreenshot(`kitchen-sink-tags-${name}.png`, { timeout: 20_000 });
+    });
+
+    // The cards of the page "Propozycje tagów": a new tag with all, some and
+    // none of its transactions ticked and with a refused name, an existing one,
+    // a cut group, and the page empty and loading.
+    test("the states of the proposals of tags in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const proposals = page.getByRole("region", { name: "Propozycje tagów", exact: true });
+      await expect(
+        proposals.getByRole("heading", { level: 3, name: "Propozycje tagów — ładowanie" }),
+      ).toBeVisible();
+      await expect(proposals).toHaveScreenshot(`kitchen-sink-tag-proposals-${name}.png`, {
+        timeout: 20_000,
+      });
     });
 
     // The live toasts of the kitchen sink, in the window: at the bottom right
@@ -1088,6 +1145,28 @@ for (const [name, viewport] of [
         page.getByText("wyjazd B 2026", { exact: true }).filter({ visible: true }),
       ).toBeVisible();
       await expect(page).toHaveScreenshot(`tags-${name}.png`, { fullPage: true });
+    });
+
+    // One card of each kind, on transactions of its own.
+    test("the proposals of tags", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      try {
+        await insertTagProposals(pool);
+        await signIn(page);
+        await page.goto("/tags/proposals");
+        await settled(page, "Propozycje tagów", "Tagi");
+        await expect(
+          page.getByRole("list", { name: "Propozycje tagów" }).getByRole("heading", { level: 2 }),
+        ).toHaveText([`Nowy tag: ${TAG_PROPOSED} 12.2023`, `Istniejący tag: ${TAG_PROPOSED}`]);
+        await expect(page).toHaveScreenshot(`tag-proposals-${name}.png`, { fullPage: true });
+      } finally {
+        // Their suggestions go with them.
+        const db = drizzle({ client: pool });
+        await db.delete(tagProposals).where(like(tagProposals.name, `${TAG_PROPOSED}%`));
+        await db.delete(transactions).where(like(transactions.description, `${TAG_PROPOSED}%`));
+        await db.delete(tags).where(eq(tags.name, TAG_PROPOSED));
+        await pool.end();
+      }
     });
 
     // The page of "wyjazd A" with the question of its deletion open. The view

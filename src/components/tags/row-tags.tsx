@@ -79,13 +79,14 @@ export type RowTagsTransaction = Pick<
   | "currency"
   | "tags"
   | "tagSuggestions"
+  | "tagProposal"
 >;
 
 /** The transaction the panel was opened on, and the position of its row then. */
 type Opened = {
   /**
-   * With the tags and suggestions its row has now, or had last once the row
-   * has left the list.
+   * With the tags, the suggestions and the proposal its row has now, or had
+   * last once the row has left the list.
    */
   transaction: RowTagsTransaction;
   index: number;
@@ -135,7 +136,7 @@ function focusRow(
 /**
  * Wraps the rows of one page of the list, or its empty state, inside
  * `QuickApprovalProvider`. `rows` are the transactions of the rows shown with
- * their tags and suggested tags, in order, and `allTags` every tag there is,
+ * their tags, suggested tags and proposals of a new one, in order, and `allTags` every tag there is,
  * once for the page.
  */
 export function RowTagsProvider({
@@ -143,7 +144,7 @@ export function RowTagsProvider({
   allTags,
   children,
 }: {
-  rows: readonly Pick<RowTagsTransaction, "id" | "tags" | "tagSuggestions">[];
+  rows: readonly Pick<RowTagsTransaction, "id" | "tags" | "tagSuggestions" | "tagProposal">[];
   allTags: readonly TagSummary[];
   children: ReactNode;
 }) {
@@ -169,10 +170,14 @@ export function RowTagsProvider({
     opened !== null &&
     rowNow !== undefined &&
     (rowNow.tags !== opened.transaction.tags ||
-      rowNow.tagSuggestions !== opened.transaction.tagSuggestions)
+      rowNow.tagSuggestions !== opened.transaction.tagSuggestions ||
+      rowNow.tagProposal !== opened.transaction.tagProposal)
   ) {
-    const { tags, tagSuggestions } = rowNow;
-    setOpened({ ...opened, transaction: { ...opened.transaction, tags, tagSuggestions } });
+    const { tags, tagSuggestions, tagProposal } = rowNow;
+    setOpened({
+      ...opened,
+      transaction: { ...opened.transaction, tags, tagSuggestions, tagProposal },
+    });
   }
 
   useEffect(() => {
@@ -248,9 +253,12 @@ export function RowTagsProvider({
                   transactionId={opened.transaction.id}
                   tags={opened.transaction.tags}
                   suggestions={opened.transaction.tagSuggestions}
+                  proposal={opened.transaction.tagProposal}
                   allTags={allTags}
                   fieldRef={fieldRef}
                   onOpenChange={suggestionsChanged}
+                  // The page is kept when the user leaves it, with its panel.
+                  onLeave={() => setIsOpen(false)}
                 />
               </RowTagsPanel>
             </div>
