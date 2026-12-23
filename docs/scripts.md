@@ -61,7 +61,8 @@ banks. Run it all the time next to the app, with `DATABASE_URL` and the
 (Europe/Warsaw, following the change of time), downloads every active
 connection in turn, as "Pobierz teraz" does but without the headers that say
 the user is present, then gives the transactions without a category their
-suggestions from the rules and the approved history once, and waits again.
+suggestions from the rules and the approved history once, suggests tags to
+transactions whose description had them near these days, and waits again.
 A failure of the suggestions leaves the downloads as they were; the next hour
 tries again. When a bank refuses more downloads for
 now (HTTP 429), that connection waits for the next hour and the others go on;
@@ -71,7 +72,9 @@ missing or invalid variable stops it at once, before it connects to the
 database, with a message that names the variable. On stdout it logs only
 times, the number of connections, the numbers of each download, the numbers
 of the suggestions (`suggestions: created=… replaced=… …`, or `failed` with a
-code), the numbers of the model pass (below) and codes of errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
+code), those of the suggestions of tags (`tag suggestions: created=…
+withdrawn=… unchanged=… skipped_changed=…`, or `failed code=…`), the numbers
+of the model pass (below) and codes of errors, never descriptions, amounts, names of banks or IDs. `SIGTERM` or
 Ctrl+C ends it after the current run and stops a model pass at once (a second one ends it at once).
 
 With `MODEL_BASE_URL` and `MODEL_NAME` (see

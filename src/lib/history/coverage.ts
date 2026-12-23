@@ -62,6 +62,9 @@ const SUGGESTION_BULK_WRITE = "src/lib/category-suggestions/bulk-write.ts";
 const MODEL_ATTEMPT_WRITE = "src/lib/category-suggestions/model-attempt-write.ts";
 const TAG_WRITE = "src/lib/tags/tag-write.ts";
 const TRANSACTION_TAG_WRITE = "src/lib/tags/transaction-tag-write.ts";
+const TAG_SUGGESTION_APPLY_WRITE = "src/lib/tag-suggestions/apply-write.ts";
+const TAG_SUGGESTION_SETTLE_WRITE = "src/lib/tag-suggestions/settle-write.ts";
+const TAG_SUGGESTION_WRITE = "src/lib/tag-suggestions/suggestion-write.ts";
 
 export const historyCoverage: readonly HistoryCoverage[] = [
   {
@@ -267,6 +270,19 @@ export const historyCoverage: readonly HistoryCoverage[] = [
     fn: "changeTagsOfTransactions",
     kinds: ["tag_created", "transaction_tags_changed"],
   },
+  // The core of putting tags on, which the caller runs on rows it has locked.
+  {
+    module: TRANSACTION_TAG_WRITE,
+    fn: "putTagsOnInTx",
+    kinds: ["transaction_tags_changed"],
+  },
+  // An accepted suggestion of a tag is a tag put on, with the source `manual`
+  // and the source of the suggestion in its details.
+  {
+    module: TAG_SUGGESTION_WRITE,
+    fn: "acceptTagSuggestion",
+    kinds: ["transaction_tags_changed"],
+  },
   // An approved suggestion is an approval of a category of a transaction
   // without parts, with the source `manual` and the source of the suggestion
   // in its details: always the first parts of the transaction.
@@ -292,7 +308,7 @@ export const historyCoverage: readonly HistoryCoverage[] = [
 /** Why a helper of a write records nothing itself. */
 const PART_OF_A_WRITE = "Part of a write that appends its own entry.";
 
-/** Why the writes of the suggestions of categories other than their approval record nothing. */
+/** Why the writes of the suggestions of categories and tags other than their approval record nothing. */
 const SUGGESTION_NOT_A_DECISION = "A suggestion is not a decision about data.";
 
 /** Why the writes of a proposal of the chat other than its apply record nothing. */
@@ -407,4 +423,13 @@ export const historyExempt: readonly HistoryExemption[] = [
   // The current suggestion ended by an approval or a split, which append
   // their own entry.
   { module: SUGGESTION_SETTLE_WRITE, fn: "settleCategorySuggestion", reason: PART_OF_A_WRITE },
+  // A run of the history adds and withdraws suggestions of tags, and a
+  // rejection keeps one away; neither changes the tags of a transaction.
+  { module: TAG_SUGGESTION_APPLY_WRITE, fn: "applyTagSuggestions", reason: SUGGESTION_NOT_A_DECISION },
+  { module: TAG_SUGGESTION_WRITE, fn: "rejectTagSuggestion", reason: SUGGESTION_NOT_A_DECISION },
+  // The suggestions of tags ended by a tag put on, kept as rejected by a tag
+  // taken off, or moved with the tags to the copy from the bank.
+  { module: TAG_SUGGESTION_SETTLE_WRITE, fn: "settleTagsAdded", reason: PART_OF_A_WRITE },
+  { module: TAG_SUGGESTION_SETTLE_WRITE, fn: "settleTagsRemoved", reason: PART_OF_A_WRITE },
+  { module: TAG_SUGGESTION_SETTLE_WRITE, fn: "moveTagSuggestions", reason: PART_OF_A_WRITE },
 ];

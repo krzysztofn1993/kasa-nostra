@@ -1286,6 +1286,155 @@ describe("the migration of the tags", () => {
   });
 });
 
+/** The last migration before the suggestions of tags. */
+const BEFORE_TAG_SUGGESTIONS = "0055_chat_tag_views";
+
+describe("the migration of the suggestions of tags", () => {
+  it("leaves tagged transactions as they were, refuses a pending row without a source and drops rows with their tag and transaction", async () => {
+    await prepareTestDatabase(url, { untilMigration: BEFORE_TAG_SUGGESTIONS });
+    await connect().query(
+      "INSERT INTO accounts (name, type, currency, reporting_scope, person_id)" +
+        " SELECT 'bank 1', 'bank', 'PLN', 'personal', id FROM persons LIMIT 1",
+    );
+    await connect().query(
+      "INSERT INTO transactions (account_id, booking_date, amount_minor, origin)" +
+        " SELECT id, booked, -100, 'manual' FROM accounts," +
+        " unnest(ARRAY['2026-03-01', '2026-03-02']::date[]) AS booked",
+    );
+    await connect().query(
+      "INSERT INTO tags (name, name_key, color)" +
+        " VALUES ('wyjazd A', 'wyjazd a', 'tag_1'), ('remont', 'remont', 'tag_2')",
+    );
+    await connect().query(
+      "INSERT INTO transaction_tags (transaction_id, tag_id)" +
+        " SELECT t.id, g.id FROM transactions t, tags g WHERE g.name_key = 'remont'",
+    );
+    const snapshot = async () =>
+      (
+        await connect().query(
+          "SELECT to_jsonb(t) AS row, to_jsonb(l) AS link, to_jsonb(g) AS tag FROM transactions t" +
+            " JOIN transaction_tags l ON l.transaction_id = t.id JOIN tags g ON g.id = l.tag_id" +
+            " ORDER BY t.id",
+        )
+      ).rows;
+    const before = await snapshot();
+    expect(before).toHaveLength(2);
+    await pool?.end();
+    pool = undefined;
+
+    await applyMigrations(url);
+
+    expect(await snapshot()).toEqual(before);
+    const read = async (query: string) => (await connect().query(query)).rows;
+    for (const table of [
+      "tag_suggestions",
+      "tag_proposals",
+      "tag_proposal_items",
+      "tag_model_attempts",
+    ]) {
+      expect(await read(`SELECT count(*)::int AS rows FROM ${table}`), table).toEqual([
+        { rows: 0 },
+      ]);
+    }
+
+    /** One row for the transaction of 1 March and the tag "wyjazd A". */
+    const suggest = (source: string | null, status: string, decided: boolean) =>
+      connect().query(
+        "INSERT INTO tag_suggestions (transaction_id, tag_id, source, status, decided_at)" +
+          " SELECT t.id, g.id, $1::tag_suggestion_source, $2::tag_suggestion_status," +
+          " CASE WHEN $3 THEN now() END FROM transactions t, tags g" +
+          " WHERE t.booking_date = '2026-03-01' AND g.name_key = 'wyjazd a'",
+        [source, status, decided],
+      );
+    await expect(suggest(null, "pending", false)).rejects.toThrow(/tag_suggestions_source_check/);
+    await expect(suggest("model", "pending", true)).rejects.toThrow(
+      /tag_suggestions_decided_at_check/,
+    );
+    await expect(suggest("model", "rejected", false)).rejects.toThrow(
+      /tag_suggestions_decided_at_check/,
+    );
+    await suggest(null, "rejected", true);
+    await expect(suggest("model", "pending", false)).rejects.toThrow(
+      /tag_suggestions_transaction_id_tag_id_pk/,
+    );
+    await connect().query("DELETE FROM tag_suggestions");
+    // Pending for both transactions, "wyjazd A" and "remont" each.
+    await connect().query(
+      "INSERT INTO tag_suggestions (transaction_id, tag_id, source, status)" +
+        " SELECT t.id, g.id, 'exact_history', 'pending' FROM transactions t, tags g",
+    );
+    await connect().query("INSERT INTO tag_model_attempts (transaction_id) SELECT id FROM transactions");
+
+    const propose = (name: string, status: string, decided: boolean, tagKey: string | null) =>
+      connect().query(
+        "INSERT INTO tag_proposals (name, status, decided_at, tag_id)" +
+          " VALUES ($1, $2::tag_proposal_status, CASE WHEN $3 THEN now() END," +
+          " (SELECT id FROM tags WHERE name_key = $4))",
+        [name, status, decided, tagKey],
+      );
+    for (const name of ["", "   ", "x".repeat(61)]) {
+      await expect(propose(name, "pending", false, null), JSON.stringify(name)).rejects.toThrow(
+        /tag_proposals_name_check/,
+      );
+    }
+    await expect(propose("lato", "pending", true, null)).rejects.toThrow(
+      /tag_proposals_decided_at_check/,
+    );
+    await expect(propose("lato", "rejected", false, null)).rejects.toThrow(
+      /tag_proposals_decided_at_check/,
+    );
+    await expect(propose("lato", "pending", false, "wyjazd a")).rejects.toThrow(
+      /tag_proposals_tag_id_check/,
+    );
+    await propose("x".repeat(60), "pending", false, null);
+    await propose("wyjazd A", "accepted", true, "wyjazd a");
+    await connect().query(
+      "INSERT INTO tag_proposal_items (proposal_id, transaction_id)" +
+        " SELECT p.id, t.id FROM tag_proposals p, transactions t",
+    );
+    expect(await read("SELECT DISTINCT left_out FROM tag_proposal_items")).toEqual([
+      { left_out: false },
+    ]);
+
+    const counts = async () =>
+      (
+        await read(
+          "SELECT (SELECT count(*)::int FROM tag_suggestions) AS suggestions," +
+            " (SELECT count(*)::int FROM tag_proposal_items) AS items," +
+            " (SELECT count(*)::int FROM tag_model_attempts) AS attempts," +
+            " (SELECT count(*)::int FROM tag_proposals) AS proposals," +
+            " (SELECT count(tag_id)::int FROM tag_proposals) AS accepted_tags",
+        )
+      )[0];
+    expect(await counts()).toEqual({
+      suggestions: 4,
+      items: 4,
+      attempts: 2,
+      proposals: 2,
+      accepted_tags: 1,
+    });
+    // The suggestions go with their tag; its proposal stays, with its items.
+    await connect().query("DELETE FROM tags WHERE name_key = 'wyjazd a'");
+    expect(await counts()).toEqual({
+      suggestions: 2,
+      items: 4,
+      attempts: 2,
+      proposals: 2,
+      accepted_tags: 0,
+    });
+    await connect().query("DELETE FROM transactions WHERE booking_date = '2026-03-01'");
+    expect(await counts()).toEqual({
+      suggestions: 1,
+      items: 2,
+      attempts: 1,
+      proposals: 2,
+      accepted_tags: 0,
+    });
+    await connect().query("DELETE FROM tag_proposals WHERE status = 'pending'");
+    expect(await counts()).toMatchObject({ items: 1, proposals: 1 });
+  });
+});
+
 /** The last migration before the views of the tags for the chat. */
 const BEFORE_CHAT_TAG_VIEWS = "0054_transaction_tags";
 

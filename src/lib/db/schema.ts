@@ -2,9 +2,10 @@
 // their parts, the budgets of the months and the fixed items of the plan, the
 // history of decisions about them, the connections to banks with their
 // downloads, the proposals of the chat, the classification rules with the
-// suggestions of categories they give, the tags of transactions, and the tables
-// that map rows of the old version to the records created from them or keep old
-// data that has no target model yet.
+// suggestions of categories they give, the tags of transactions with their
+// suggestions and the proposals of new ones, and the tables that map rows of
+// the old version to the records created from them or keep old data that has no
+// target model yet.
 //
 // Loaded by the Next server, by plain `node` scripts and by drizzle-kit, so it
 // imports only from packages, plus types through relative `.ts` paths. Enum
@@ -70,6 +71,7 @@ import type {
   OpeningBalanceId,
   PersonId,
   TagId,
+  TagProposalId,
   TransactionId,
   TransactionPartId,
 } from "../ids.ts";
@@ -1943,3 +1945,145 @@ export const transactionTags = pgTable(
     index("transaction_tags_tag_id_transaction_id_idx").on(t.tagId, t.transactionId),
   ],
 );
+
+/**
+ * Where a suggestion of a tag comes from: the same description on a
+ * transaction with the tag, a similar one, or the model.
+ */
+export const tagSuggestionSource = pgEnum("tag_suggestion_source", [
+  "exact_history",
+  "similar_history",
+  "model",
+]);
+
+/**
+ * What a suggestion of a tag is: `pending` until it is decided, or `rejected`,
+ * which keeps the tag from being suggested for the transaction again. One that
+ * was accepted, or that no longer holds, has no row.
+ */
+export const tagSuggestionStatus = pgEnum("tag_suggestion_status", ["pending", "rejected"]);
+
+/** What became of a proposal of a new tag. */
+export const tagProposalStatus = pgEnum("tag_proposal_status", [
+  "pending",
+  "accepted",
+  "rejected",
+]);
+
+/**
+ * A tag suggested for a transaction, or rejected for it, at most one row for
+ * the two. It is kept next to the transaction and puts no tag on it. Unlike a
+ * suggestion of a category it stores no version of the transaction: a tag may
+ * be right whatever the category, and a transaction may have several. The row
+ * goes with its transaction and with its tag.
+ */
+export const tagSuggestions = pgTable(
+  "tag_suggestions",
+  {
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id")
+      .$type<TagId>()
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+    /**
+     * The source that suggested it first. Null only for a rejection without a
+     * suggestion: a tag taken off, or a transaction left out of a group.
+     */
+    source: tagSuggestionSource("source"),
+    status: tagSuggestionStatus("status").notNull(),
+    createdAt: createdAt(),
+    /** When it was rejected. */
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.transactionId, t.tagId] }),
+    index("tag_suggestions_tag_id_status_idx").on(t.tagId, t.status),
+    check(
+      "tag_suggestions_decided_at_check",
+      sql`(${t.decidedAt} IS NULL) = (${t.status} = 'pending')`,
+    ),
+    check(
+      "tag_suggestions_source_check",
+      sql`${t.status} <> 'pending' OR ${t.source} IS NOT NULL`,
+    ),
+  ],
+);
+
+/**
+ * A new tag the model proposed for a group of transactions, such as a trip.
+ * No tag is made until the user accepts it. `name` is the proposed name, with
+ * the rules of `tags.name`; it stays as first given when the group grows. A
+ * decided proposal is kept with its transactions, so the same group does not
+ * come back under another name.
+ */
+export const tagProposals = pgTable(
+  "tag_proposals",
+  {
+    id: uuid("id").$type<TagProposalId>().primaryKey().default(sql`uuidv7()`),
+    name: text("name").notNull(),
+    status: tagProposalStatus("status").notNull().default("pending"),
+    /** The tag it was accepted as; null until then, and again once that tag is deleted. */
+    tagId: uuid("tag_id")
+      .$type<TagId>()
+      .references(() => tags.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    check(
+      "tag_proposals_name_check",
+      sql`char_length(${t.name}) BETWEEN 1 AND 60 AND btrim(${t.name}) <> ''`,
+    ),
+    check(
+      "tag_proposals_decided_at_check",
+      sql`(${t.decidedAt} IS NULL) = (${t.status} = 'pending')`,
+    ),
+    check(
+      "tag_proposals_tag_id_check",
+      sql`${t.tagId} IS NULL OR ${t.status} = 'accepted'`,
+    ),
+  ],
+);
+
+/**
+ * A transaction of a proposal of a new tag. An accepted proposal keeps all of
+ * them: those the user did not tick have `left_out`, which no pending or
+ * rejected proposal uses. The row goes with its proposal and with its
+ * transaction.
+ */
+export const tagProposalItems = pgTable(
+  "tag_proposal_items",
+  {
+    proposalId: uuid("proposal_id")
+      .$type<TagProposalId>()
+      .notNull()
+      .references(() => tagProposals.id, { onDelete: "cascade" }),
+    transactionId: uuid("transaction_id")
+      .$type<TransactionId>()
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    leftOut: boolean("left_out").notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.proposalId, t.transactionId] }),
+    index("tag_proposal_items_transaction_id_idx").on(t.transactionId),
+  ],
+);
+
+/**
+ * When the model last answered a question about tags that held the
+ * transaction. A list of transactions is asked about by itself only while one
+ * of them has no row; a question without an answer leaves none. The row goes
+ * with its transaction.
+ */
+export const tagModelAttempts = pgTable("tag_model_attempts", {
+  transactionId: uuid("transaction_id")
+    .$type<TransactionId>()
+    .primaryKey()
+    .references(() => transactions.id, { onDelete: "cascade" }),
+  askedAt: timestamp("asked_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -10,8 +10,9 @@
 //   transaction of the bank with its source, as a download does
 //   (`insertBankTransactions`), and `skip` turns it down as a duplicate;
 // - `manual_match` also `replace`: the transaction of the bank comes in with
-//   the parts, the approval, the comment, the person, the scope and the tags
-//   of the transaction added by hand, which is deleted. The amount is the same, so
+//   the parts, the approval, the comment, the person, the scope, the tags and
+//   the suggested and rejected tags of the transaction added by hand, which is
+//   deleted. The amount is the same, so
 //   the classification state stays. The transaction added by hand is locked
 //   with the version the page showed it with (`lockTransaction`): changed
 //   since, the decision is refused as `stale`; gone, no longer added by hand,
@@ -37,7 +38,8 @@
 // Locks are taken in the order of the other writes: the transaction the
 // decision changes or deletes first (`FOR UPDATE`), then the account of the
 // app a transaction goes into (`FOR SHARE`), then the row that waits
-// (`FOR UPDATE`), whose state is checked again under the lock.
+// (`FOR UPDATE`), whose state is checked again under the lock. The tags of the
+// transaction and then its suggestions of tags come last.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
@@ -61,6 +63,7 @@ import {
 } from "../ids.ts";
 import { moveTransactionOccurrences } from "../fixed-plan/match-write.ts";
 import type { Month } from "../reporting/month.ts";
+import { moveTagSuggestions } from "../tag-suggestions/settle-write.ts";
 import { moveTransactionTags } from "../tags/transaction-tag-write.ts";
 import { deletedTransactionSnapshot } from "../transactions/transaction-snapshot.ts";
 import { lockTransaction, NEXT_VERSION } from "../transactions/transaction-version-write.ts";
@@ -307,6 +310,8 @@ export async function resolveHeldRecord(
         fromId: existingId,
         toId: transactionId,
       });
+      // And so do its suggested and rejected tags: a rejected one stays away.
+      await moveTagSuggestions(tx, { fromId: existingId, toId: transactionId });
       await tx.delete(transactions).where(eq(transactions.id, existingId));
       const batchId = await newHistoryBatchId(tx);
       // The deletion broke no match and took no tag: they moved to the copy.

@@ -33,6 +33,7 @@ import {
   reportingClass,
   reportingScope,
   tagColor,
+  tagSuggestionSource,
 } from "../db/schema.ts";
 import { MonthSchema } from "../reporting/month.ts";
 import {
@@ -919,6 +920,14 @@ export const TagDeletedDetailsSchema = z.strictObject({
 });
 
 /**
+ * The suggestion a tag was accepted from: its source only (optional: older
+ * entries and tags put on or taken off by hand have none).
+ */
+export const AcceptedTagSuggestionSchema = z.strictObject({
+  source: z.enum(tagSuggestionSource.enumValues),
+});
+
+/**
  * The tags of the transaction of the entry changed: only those really put on
  * it and taken off it, at least one in total.
  */
@@ -926,6 +935,7 @@ export const TransactionTagsChangedDetailsSchema = z
   .strictObject({
     added: z.array(TagIdSchema),
     removed: z.array(TagIdSchema),
+    suggestion: AcceptedTagSuggestionSchema.optional(),
   })
   .refine((details) => details.added.length + details.removed.length > 0);
 

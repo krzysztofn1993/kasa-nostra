@@ -3,8 +3,8 @@
 // `SYNC_SLOTS` (8:00, 15:30 and 23:00 in Poland), downloads every active
 // connection in turn (`runScheduledSync`: trigger `scheduled`, no headers
 // about the user present, no retry after a 429), runs the suggestions of
-// categories from the rules and the history for every transaction once
-// (`runScheduledHour`), then, when the model is set up, asks the model about
+// categories from the rules and the history, then those of tags from the
+// history, for every transaction once (`runScheduledHour`), then, when the model is set up, asks the model about
 // the transactions nothing else caught (`runScheduledModelPass`: one question
 // at a time under the advisory lock of the model shared with the chat, with a
 // pause between two), and waits again. An hour it missed (the process was
@@ -56,6 +56,10 @@ import { createModelClient } from "../src/lib/model/client.ts";
 import { readModelConfig } from "../src/lib/model/config.ts";
 import { createGpuGate } from "../src/lib/model/gpu-lock.ts";
 import { modelQueue } from "../src/lib/model/queue.ts";
+import {
+  type TagSuggestionRunResult,
+  tagSuggestionsFailed,
+} from "../src/lib/tag-suggestions/run.ts";
 
 /** The longest single wait: the clock is read again after it, so a suspended machine catches up. */
 const MAX_WAIT_MS = 60_000;
@@ -105,6 +109,19 @@ function describeSuggestions(result: SuggestionRunResult): string {
     `refreshed=${result.refreshed}`,
     `unchanged=${result.unchanged}`,
     `conflicts=${result.conflicts}`,
+    `skipped_changed=${result.skippedChanged}`,
+  ].join(" ");
+}
+
+/** The numbers of the run of the suggestions of tags, `key=value…`, or its code when it failed. */
+function describeTagSuggestions(result: TagSuggestionRunResult): string {
+  if (tagSuggestionsFailed(result)) {
+    return `failed code=${result.code}`;
+  }
+  return [
+    `created=${result.created}`,
+    `withdrawn=${result.withdrawn}`,
+    `unchanged=${result.unchanged}`,
     `skipped_changed=${result.skippedChanged}`,
   ].join(" ");
 }
@@ -200,6 +217,7 @@ async function main(): Promise<void> {
       log(`connection ${index + 1}/${items.length}: ${describeItem(item)}`);
     });
     log(`suggestions: ${describeSuggestions(hour.suggestions)}`);
+    log(`tag suggestions: ${describeTagSuggestions(hour.tagSuggestions)}`);
     if (!stopping) {
       try {
         const model = await runScheduledModelPass(db, modelConfig, {

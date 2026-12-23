@@ -66,6 +66,7 @@ import type { RuleMatch, RuleMode } from "@/lib/rules/pattern";
 import type { RuleProblem } from "@/lib/rules/rule-problem";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
+import type { TagSuggestionSource } from "@/lib/tag-suggestions/sources";
 import type { TagColor } from "@/lib/tags/colors";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { AttentionFilter, Direction, SuggestionFilter } from "@/lib/transactions/filters";
@@ -3473,6 +3474,18 @@ export function approvedFromSuggestionText(
   source: (typeof categorySuggestionSource.enumValues)[number],
 ): string {
   return `z podpowiedzi: ${categorySuggestionSourceNames[source]}`;
+}
+
+/** Where a suggestion of a tag comes from. */
+export const tagSuggestionSourceNames: Record<TagSuggestionSource, string> = {
+  exact_history: "identyczny opis w historii",
+  similar_history: "podobny opis w historii",
+  model: "model",
+};
+
+/** The note of a history entry of a tag accepted from a suggestion. */
+export function acceptedTagSuggestionText(source: TagSuggestionSource): string {
+  return `z podpowiedzi: ${tagSuggestionSourceNames[source]}`;
 }
 
 /** The choice of the transaction list by the current suggestion. */

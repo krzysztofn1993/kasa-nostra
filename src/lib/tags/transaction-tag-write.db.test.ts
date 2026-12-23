@@ -7,6 +7,7 @@ import {
   historyEntries,
   historyEntrySubjects,
   tags,
+  tagSuggestions,
   transactions,
   transactionTags,
 } from "@/lib/db/schema";
@@ -19,6 +20,7 @@ import {
   type TransactionId,
   TransactionIdSchema,
 } from "@/lib/ids";
+import { applyTagSuggestions } from "@/lib/tag-suggestions/apply-write";
 import { TAG_CHANGE_LIMIT } from "@/lib/tags/bulk-tags";
 import { TAG_COLORS } from "@/lib/tags/colors";
 import { ensureTagInTx, renameTag } from "@/lib/tags/tag-write";
@@ -27,6 +29,7 @@ import {
   changeTagsOfTransactions,
   type ChangeTagsInput,
   moveTransactionTags,
+  putTagsOnInTx,
   removeTransactionTag,
 } from "@/lib/tags/transaction-tag-write";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
@@ -524,6 +527,148 @@ describe("changeTagsOfTransactions", () => {
     const [subjects] = await db.select({ count: count() }).from(historyEntrySubjects);
     expect(subjects.count).toBe(70_000);
   }, 120_000);
+});
+
+describe("the suggestions of the tags", () => {
+  /** Two transactions of one description with the tag, and two without it that it is suggested for. */
+  async function setUp() {
+    const account = await insertAccount(db);
+    const tagged = [await insertTransaction(account), await insertTransaction(account)];
+    const others = [await insertTransaction(account), await insertTransaction(account)];
+    const trip = await insertTag(db, "wyjazd A");
+    await link(tagged[0], trip);
+    await link(tagged[1], trip);
+    expect(await applyTagSuggestions(db, { scope: "all" })).toMatchObject({ created: 2 });
+    return { account, tagged, others, trip };
+  }
+
+  async function suggestionRows() {
+    return db
+      .select({
+        transactionId: tagSuggestions.transactionId,
+        tagId: tagSuggestions.tagId,
+        source: tagSuggestions.source,
+        status: tagSuggestions.status,
+      })
+      .from(tagSuggestions)
+      .orderBy(asc(tagSuggestions.transactionId), asc(tagSuggestions.tagId));
+  }
+
+  it("ends the one of a tag put on by hand, whose entry names no suggestion", async () => {
+    const { others, trip } = await setUp();
+    await addTransactionTag(db, { transactionId: others[0], tag: { id: trip } });
+    expect(await suggestionRows()).toEqual([
+      { transactionId: others[1], tagId: trip, source: "exact_history", status: "pending" },
+    ]);
+    expect(await historyOf()).toEqual([changedEntry(others[0], { added: [trip] })]);
+  });
+
+  it("ends those of a tag put on many, and of no other tag", async () => {
+    const { others, trip } = await setUp();
+    const repair = await insertTag(db, "remont", "tag_2");
+    await db
+      .insert(tagSuggestions)
+      .values({ transactionId: others[0], tagId: repair, source: "model", status: "pending" });
+    expect(
+      await changeTagsOfTransactions(db, {
+        selection: { ids: others },
+        change: "add",
+        tagIds: [trip],
+        newNames: [],
+        expectedCount: 2,
+      }),
+    ).toMatchObject({ ok: true, changed: 2 });
+    expect(await suggestionRows()).toEqual([
+      { transactionId: others[0], tagId: repair, source: "model", status: "pending" },
+    ]);
+  });
+
+  it("does not suggest again a tag taken off one, until it is put on by hand", async () => {
+    const { tagged, trip } = await setUp();
+    const before = await versions();
+    await removeTransactionTag(db, { transactionId: tagged[0], tagId: trip });
+    const rejected = {
+      transactionId: tagged[0],
+      tagId: trip,
+      source: null,
+      status: "rejected",
+    };
+    expect(await suggestionRows()).toContainEqual(rejected);
+    // Another use, so the one rejection does not silence the description.
+    const third = await insertTransaction(await insertAccount(db, { name: "bank 2" }));
+    await link(third, trip);
+    expect(await applyTagSuggestions(db, { scope: "all" })).toMatchObject({
+      created: 0,
+      unchanged: 2,
+    });
+    expect(await suggestionRows()).toContainEqual(rejected);
+
+    await addTransactionTag(db, { transactionId: tagged[0], tag: { id: trip } });
+    expect((await suggestionRows()).map((row) => row.status)).toEqual(["pending", "pending"]);
+    expect((await versions()).slice(0, before.length)).toEqual(before);
+  });
+
+  it("does not suggest again a tag taken off many, and rejects it only where it was", async () => {
+    const { account, tagged, others, trip } = await setUp();
+    const before = await versions();
+    expect(
+      await changeTagsOfTransactions(db, {
+        selection: { ids: [...tagged, others[0]] },
+        change: "remove",
+        tagIds: [trip],
+        newNames: [],
+        expectedCount: 3,
+      }),
+    ).toMatchObject({ ok: true, changed: 2, unchanged: 1 });
+    expect(await versions()).toEqual(before);
+    for (let index = 0; index < 3; index += 1) {
+      await link(await insertTransaction(account), trip);
+    }
+    // The other two stay suggested; the two it was taken off do not come back.
+    expect(await applyTagSuggestions(db, { scope: "all" })).toMatchObject({
+      created: 0,
+      unchanged: 2,
+    });
+    expect(await suggestionRows()).toEqual([
+      { transactionId: tagged[0], tagId: trip, source: null, status: "rejected" },
+      { transactionId: tagged[1], tagId: trip, source: null, status: "rejected" },
+      { transactionId: others[0], tagId: trip, source: "exact_history", status: "pending" },
+      { transactionId: others[1], tagId: trip, source: "exact_history", status: "pending" },
+    ]);
+  });
+});
+
+describe("putTagsOnInTx", () => {
+  it("keeps in each entry the source of its suggestion, in one batch, and gives what changed", async () => {
+    const account = await insertAccount(db);
+    const ids = [
+      await insertTransaction(account),
+      await insertTransaction(account),
+      await insertTransaction(account),
+      await insertTransaction(account),
+    ];
+    const trip = await insertTag(db, "wyjazd A");
+    await link(ids[3], trip);
+    const changed = await db.transaction((tx) =>
+      putTagsOnInTx(tx, {
+        transactionIds: ids,
+        tagIds: [trip],
+        sources: new Map([
+          [ids[0], "model"],
+          [ids[1], "exact_history"],
+        ]),
+      }),
+    );
+    expect(changed).toEqual(ids.slice(0, 3));
+    const entries = await historyOf();
+    expect(entries.map((entry) => entry.details)).toEqual([
+      { added: [trip], removed: [], suggestion: { source: "model" } },
+      { added: [trip], removed: [], suggestion: { source: "exact_history" } },
+      { added: [trip], removed: [] },
+    ]);
+    expect(entries[0].batchId).not.toBeNull();
+    expect(new Set(entries.map((entry) => entry.batchId)).size).toBe(1);
+  });
 });
 
 describe("moveTransactionTags", () => {
