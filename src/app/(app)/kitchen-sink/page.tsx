@@ -52,6 +52,9 @@ import {
 } from "@/components/tags/tag-forms";
 import { TagInputPreview } from "@/components/tags/tag-input";
 import { EditTagSkeleton, NoTags, TagList, TagListSkeleton } from "@/components/tags/tag-list";
+import { TagSpreadSkeleton, TagSpreadView } from "@/components/tags/tag-spread";
+import { TagSpreadForm } from "@/components/tags/tag-spread-form";
+import { TagViewLinks } from "@/components/tags/tag-views";
 import {
   TransactionTagEditorPreview,
   TransactionTagsCard,
@@ -383,6 +386,8 @@ import {
   sampleAllTags,
   sampleColorTakenState,
   sampleEditedTag,
+  sampleEmptySpread,
+  sampleInflowSpread,
   sampleLongTag,
   sampleNameTakenState,
   samplePageTags,
@@ -391,10 +396,16 @@ import {
   sampleRefusedTagState,
   sampleRemovedTags,
   sampleSelectionTags,
+  sampleSpreadCategoryPath,
+  sampleSpreadCurrencies,
+  sampleSpreadMonthSelection,
+  sampleSpreadSelection,
+  sampleSpreadTagPath,
   sampleTaggedItems,
   sampleTagFilters,
   sampleTagGoneState,
   sampleTagsOfEveryColor,
+  sampleTagSpread,
   sampleTransactionTags,
   sampleTwoCurrencyItems,
 } from "./tag-samples";
@@ -4543,6 +4554,41 @@ export default function KitchenSinkPage() {
         </State>
         <State title="Edycja tagu — ładowanie">
           <EditTagSkeleton />
+        </State>
+      </Section>
+
+      <Section title="Rozkład tagów">
+        <State title="Rozkład tagów — wszystkie tagi">
+          <TagViewLinks view="spread" />
+          <TagSpreadForm selection={sampleSpreadSelection} currencies={sampleSpreadCurrencies} />
+          <TagSpreadView spread={sampleTagSpread} selection={sampleSpreadSelection} />
+        </State>
+        <State title="Rozkład tagów — powiększony tag">
+          <TagSpreadView
+            spread={sampleTagSpread}
+            selection={sampleSpreadSelection}
+            defaultPath={sampleSpreadTagPath}
+          />
+        </State>
+        <State title="Rozkład tagów — powiększona kategoria">
+          <TagSpreadView
+            spread={sampleTagSpread}
+            selection={sampleSpreadSelection}
+            defaultPath={sampleSpreadCategoryPath}
+          />
+        </State>
+        <State title="Rozkład tagów — same wpływy">
+          <TagSpreadView spread={sampleInflowSpread} selection={sampleSpreadSelection} />
+        </State>
+        <State title="Rozkład tagów — brak transakcji, inne waluty">
+          <TagSpreadForm
+            selection={sampleSpreadMonthSelection}
+            currencies={sampleSpreadCurrencies}
+          />
+          <TagSpreadView spread={sampleEmptySpread} selection={sampleSpreadMonthSelection} />
+        </State>
+        <State title="Rozkład tagów — ładowanie">
+          <TagSpreadSkeleton />
         </State>
       </Section>
 
