@@ -14,8 +14,10 @@ It can also count a tag: "Ile kosztował wyjazd A?" gives the expense of the
 transactions with the tag "wyjazd A" per currency, and how many of them are
 not approved yet. Only approved transactions count, by the rules of the
 reports, so the answer can differ from the sum under the list of transactions,
-which takes the whole amount of every listed one. The chat reads the names of
-the tags and which transactions have them, and cannot change them.
+which takes the whole amount of every listed one, and from the chart "Rozkład"
+of the page "Tagi" (`/tags?view=spread`), which counts as that list does. The
+chat reads the names of the tags and which transactions have them, and cannot
+change them.
 
 The conversation lives only in the browser tab: a reload starts a new
 one, and neither the questions nor the answers are stored.

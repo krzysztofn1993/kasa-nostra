@@ -1370,9 +1370,11 @@ export const tagSpreadTexts = {
   },
   wholeTransactions:
     "Lista liczy całe transakcje, więc przy podzielonych jej suma może być większa niż kwota tutaj.",
-  /** The lines under the table. */
-  noSlice: "Kwota zero lub poniżej zera nie ma wycinka ani udziału.",
+  /** Under the chart, and in its place when no amount is above zero. */
+  thinSlices: "Bardzo cienkie wycinki łatwiej otworzyć z tabeli niżej.",
   nothingToDraw: "Nie ma tu wydatków powyżej zera, więc nie ma czego narysować.",
+  /** The lines under the table; the last two also about the chosen slice. */
+  noSlice: "Kwota zero lub poniżej zera nie ma wycinka ani udziału.",
   directList:
     "Link przy „Bezpośrednio w kategorii” pokazuje całą kategorię razem z podkategoriami.",
   remainderList:

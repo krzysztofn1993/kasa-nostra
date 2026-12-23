@@ -1,12 +1,18 @@
 "use client";
 
-// How the money spent with each tag is spread over the categories: the chosen
-// slice with its amounts and the link to its transactions, and a table (cards
-// on a phone) of what is one level below it. At the start every tag; a row
-// that unfolds zooms into it, and buttons lead back. The zoom is a path of the
-// keys of the tree (`spread.ts`) and lives only in the page. A client
-// component only for the zoom; it takes the data as props and reads nothing,
-// so the kitchen sink can show it with made-up numbers.
+// How the money spent with each tag is spread over the categories: a ring
+// chart, the chosen slice with its amounts and the link to its transactions,
+// and a table (cards on a phone) of what the inner ring draws. At the start
+// every tag; a slice or a row that unfolds zooms into it, and the middle of the
+// chart or buttons lead back. The table does everything the chart does, for the
+// keyboard and a screen reader, which the chart is hidden from.
+//
+// One path of keys of the tree (`spread.ts`) holds the zoom of all of them, and
+// lives only in the page. It leads to the chosen node, which may be a leaf,
+// chosen by a click in the chart; the shown node, whose children are the rings
+// and the rows, is then its parent. A client component only for that path; it
+// takes the data as props and reads nothing, so the kitchen sink can show it
+// with made-up numbers.
 
 import { ArrowLeft, ArrowLeftRight, ChevronRight, ChevronUp, Hash } from "lucide-react";
 import Link from "next/link";
@@ -35,7 +41,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Term } from "@/components/ui/term";
-import { categoryMatrixDirectRowName, tagSpreadTexts, UNLABELED_PART_LABEL } from "@/i18n/pl";
+import { tagSpreadTexts, UNLABELED_PART_LABEL } from "@/i18n/pl";
 import { labelKey } from "@/lib/catalog/labels";
 import { resolveSpreadPath, type TagSpread, type TagSpreadNode } from "@/lib/tags/spread";
 import { tagSpreadHref } from "@/lib/tags/spread-params";
@@ -43,22 +49,12 @@ import type { TagSpreadSelection } from "@/lib/tags/spread-queries";
 import { transactionsHref } from "@/lib/transactions/filters";
 import { cn } from "@/lib/utils";
 
+import { spreadNodeText } from "./spread-node-text";
 import { TagChip } from "./tag-chip";
+import { TagSunburst } from "./tag-sunburst";
 
 /** The keys from a tag down to a node; empty for all tags. */
 type SpreadPath = readonly string[];
-
-/** The names of the nodes whose names are not data. */
-const FIXED_NAMES: Record<Extract<TagSpreadNode, { name: null }>["kind"], string> = {
-  direct: categoryMatrixDirectRowName,
-  uncategorized: tagSpreadTexts.uncategorized,
-  remainder: tagSpreadTexts.remainder,
-};
-
-/** The name of a node as plain text, for the names of its controls. */
-function nodeText(node: TagSpreadNode): string {
-  return node.name === null ? FIXED_NAMES[node.kind] : node.name;
-}
 
 /**
  * The name of a node as it is shown: the chip of a tag, or a text, which is a
@@ -76,11 +72,11 @@ function NodeName({ node }: { node: TagSpreadNode }): ReactNode {
         node.name
       );
     case "direct":
-      return <Term term="directInCategory">{nodeText(node)}</Term>;
+      return <Term term="directInCategory">{spreadNodeText(node)}</Term>;
     case "uncategorized":
-      return <Term term="tagSpreadUncategorized">{nodeText(node)}</Term>;
+      return <Term term="tagSpreadUncategorized">{spreadNodeText(node)}</Term>;
     case "remainder":
-      return <Term term="tagSpreadRemainder">{nodeText(node)}</Term>;
+      return <Term term="tagSpreadRemainder">{spreadNodeText(node)}</Term>;
     default:
       return node.name;
   }
@@ -112,7 +108,19 @@ function Share({ node }: { node: TagSpreadNode }) {
 const expenseName = <Term term="tagSpreadExpense">{tagSpreadTexts.expense}</Term>;
 const shareName = <Term term="tagSpreadShare">{tagSpreadTexts.share}</Term>;
 
-/** The amounts of the chosen slice, or of all tags with `node` null, and the link to its list. */
+/** How the list of a node below a tag differs from its amount. */
+function listNote(node: TagSpreadNode): string {
+  switch (node.kind) {
+    case "direct":
+      return tagSpreadTexts.directList;
+    case "remainder":
+      return tagSpreadTexts.remainderList;
+    default:
+      return tagSpreadTexts.wholeTransactions;
+  }
+}
+
+/** The amounts of the chosen node, or of all tags with `node` null, and the link to its list. */
 function Details({
   spread,
   node,
@@ -151,9 +159,7 @@ function Details({
       )}
       {node !== null && (
         <div className="flex flex-col items-start gap-3">
-          {node.kind !== "tag" && (
-            <p className="text-muted-foreground">{tagSpreadTexts.wholeTransactions}</p>
-          )}
+          {node.kind !== "tag" && <p className="text-muted-foreground">{listNote(node)}</p>}
           <Button asChild variant="outline" className="w-full sm:w-auto">
             <Link href={transactionsHref(node.filters)}>
               <ArrowLeftRight aria-hidden="true" data-icon="inline-start" />
@@ -181,7 +187,7 @@ function RowName({ node, onZoom }: { node: TagSpreadNode; onZoom: () => void }) 
     <Button
       type="button"
       variant="ghost"
-      aria-label={tagSpreadTexts.zoomIn(nodeText(node))}
+      aria-label={tagSpreadTexts.zoomIn(spreadNodeText(node))}
       onClick={onZoom}
       // Past its padding and border, so its text stands where a name without a zoom does.
       className="-ml-2.25 h-auto min-h-11 max-w-full shrink justify-start px-2 py-1 text-left whitespace-normal md:h-auto md:min-h-10"
@@ -199,7 +205,7 @@ function RowLink({ node }: { node: TagSpreadNode }) {
   return (
     <Link
       href={transactionsHref(node.filters)}
-      aria-label={tagSpreadTexts.showTransactionsOf(nodeText(node))}
+      aria-label={tagSpreadTexts.showTransactionsOf(spreadNodeText(node))}
       className="inline-flex min-h-11 w-fit items-center whitespace-nowrap underline underline-offset-4 hover:text-primary md:min-h-10"
     >
       {tagSpreadTexts.showTransactions}
@@ -207,13 +213,23 @@ function RowLink({ node }: { node: TagSpreadNode }) {
   );
 }
 
+/** Whether the chart has anything to draw of these nodes. */
+function hasSlices(nodes: readonly TagSpreadNode[]): boolean {
+  return nodes.some((node) => node.amountMinor > 0n);
+}
+
+/** The row of the chosen slice, outlined as the slice is: the fill alone is hard to see. */
+const chosenRowClassName = "bg-muted outline -outline-offset-1 outline-foreground";
+
 type RowsProps = {
   /** The nodes of one level of one node, at least one. */
   rows: readonly TagSpreadNode[];
   /** The path of what the rows are parts of. */
   parentPath: SpreadPath;
+  /** The key of the row the chart has chosen, a leaf; null without one. */
+  chosenKey: string | null;
   currency: string;
-  /** The ID of the heading that names what the rows are parts of. */
+  /** The ID of the text that names what the rows are parts of. */
   headingId: string;
   onZoom: (path: SpreadPath) => void;
 };
@@ -228,7 +244,14 @@ function nameColumn(rows: readonly TagSpreadNode[]): string {
     : tagSpreadTexts.categoryColumn;
 }
 
-function SpreadTable({ rows, parentPath, currency, headingId, onZoom }: RowsProps) {
+function SpreadTable({
+  rows,
+  parentPath,
+  chosenKey,
+  currency,
+  headingId,
+  onZoom,
+}: RowsProps) {
   const ofTags = parentPath.length === 0;
   return (
     <Table aria-labelledby={headingId} className="hidden md:table">
@@ -259,8 +282,13 @@ function SpreadTable({ rows, parentPath, currency, headingId, onZoom }: RowsProp
       <TableBody>
         {rows.map((node) => {
           const path = [...parentPath, node.key];
+          const chosen = node.key === chosenKey;
           return (
-            <TableRow key={path.join("/")}>
+            <TableRow
+              key={path.join("/")}
+              aria-current={chosen ? "true" : undefined}
+              className={chosen ? chosenRowClassName : undefined}
+            >
               <TableHead scope="row" className="min-w-44 py-1 whitespace-normal text-foreground">
                 <RowName node={node} onZoom={() => onZoom(path)} />
               </TableHead>
@@ -291,13 +319,25 @@ function SpreadTable({ rows, parentPath, currency, headingId, onZoom }: RowsProp
   );
 }
 
-function SpreadCards({ rows, parentPath, currency, headingId, onZoom }: RowsProps) {
+function SpreadCards({
+  rows,
+  parentPath,
+  chosenKey,
+  currency,
+  headingId,
+  onZoom,
+}: RowsProps) {
   return (
     <ul aria-labelledby={headingId} className="divide-y md:hidden">
       {rows.map((node) => {
         const path = [...parentPath, node.key];
+        const chosen = node.key === chosenKey;
         return (
-          <li key={path.join("/")} className="flex flex-col gap-1 px-4 py-3">
+          <li
+            key={path.join("/")}
+            aria-current={chosen ? "true" : undefined}
+            className={cn("flex flex-col gap-1 px-4 py-3", chosen && chosenRowClassName)}
+          >
             <div className="flex font-medium">
               <RowName node={node} onZoom={() => onZoom(path)} />
             </div>
@@ -327,16 +367,25 @@ function SpreadCards({ rows, parentPath, currency, headingId, onZoom }: RowsProp
   );
 }
 
-/** What the rows leave to explain: amounts without a slice, and links to a wider list. */
-function RowNotes({ rows }: { rows: readonly TagSpreadNode[] }) {
+/**
+ * What the rows leave to explain: amounts without a slice next to ones that
+ * have it, and links to a wider list, unless the details of the chosen node say it.
+ */
+function RowNotes({
+  rows,
+  chosen,
+}: {
+  rows: readonly TagSpreadNode[];
+  chosen: TagSpreadNode | null;
+}) {
+  const widerListOf = (kind: "direct" | "remainder") => {
+    const row = rows.find((node) => node.kind === kind);
+    return row !== undefined && chosen?.kind !== kind ? listNote(row) : null;
+  };
   const notes = [
-    rows.every((node) => node.amountMinor <= 0n)
-      ? tagSpreadTexts.nothingToDraw
-      : rows.some((node) => node.amountMinor <= 0n)
-        ? tagSpreadTexts.noSlice
-        : null,
-    rows.some((node) => node.kind === "direct") ? tagSpreadTexts.directList : null,
-    rows.some((node) => node.kind === "remainder") ? tagSpreadTexts.remainderList : null,
+    hasSlices(rows) && rows.some((node) => node.amountMinor <= 0n) ? tagSpreadTexts.noSlice : null,
+    widerListOf("direct"),
+    widerListOf("remainder"),
   ].filter((note) => note !== null);
   return notes.map((note) => (
     <p key={note} className="text-sm text-muted-foreground">
@@ -380,7 +429,7 @@ function EmptySpread({ spread, selection }: { spread: TagSpread; selection: TagS
 export type TagSpreadViewProps = {
   spread: TagSpread;
   selection: TagSpreadSelection;
-  /** The zoom to start with; for the kitchen sink. */
+  /** The choice to start with; for the kitchen sink. */
   defaultPath?: SpreadPath;
 };
 
@@ -392,24 +441,39 @@ export function TagSpreadView({ spread, selection, defaultPath = [] }: TagSpread
   const id = `tag-spread${useId()}`;
   const titleId = `${id}-title`;
   const headingId = `${id}-heading`;
+  const rowsNameId = `${id}-rows`;
   const heading = useRef<HTMLHeadingElement>(null);
   const [path, setPath] = useState<SpreadPath>(defaultPath);
 
-  // After a write the page may come back with the same zoom and other data: the
-  // zoom falls back to its deepest part that is still there and still unfolds.
+  // After a write the page may come back with the same path and other data: the
+  // path falls back to its deepest part that is still there.
   const found = resolveSpreadPath(spread, path);
-  const zoomed = found.at(-1)?.children.length === 0 ? found.slice(0, -1) : found;
-  const chosen = zoomed.at(-1) ?? null;
-  const parent = zoomed.at(-2) ?? null;
-  const shownPath = zoomed.map((node) => node.key);
-  const rows = chosen === null ? spread.tags : chosen.children;
+  const foundPath = found.map((node) => node.key);
+  const chosen = found.at(-1) ?? null;
+  const parent = found.at(-2) ?? null;
+  // A leaf has nothing below it to show, so what is shown stays at its parent.
+  const leafChosen = chosen !== null && chosen.children.length === 0;
+  const shown = leafChosen ? parent : chosen;
+  const shownPath = leafChosen ? foundPath.slice(0, -1) : foundPath;
+  const rows = shown === null ? spread.tags : shown.children;
+  // From a leaf this only clears the choice.
+  const upPath = foundPath.slice(0, -1);
 
   // The button that was pressed goes away with the zoom, so the focus moves to
-  // the heading of what is shown now.
+  // the heading of the chosen node. A click in the chart moves no focus.
   function zoomTo(next: SpreadPath) {
     flushSync(() => setPath(next));
     heading.current?.focus();
   }
+
+  const rowsProps: RowsProps = {
+    rows,
+    parentPath: shownPath,
+    chosenKey: leafChosen ? chosen.key : null,
+    currency,
+    headingId: leafChosen ? rowsNameId : headingId,
+    onZoom: zoomTo,
+  };
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-4">
@@ -420,66 +484,86 @@ export function TagSpreadView({ spread, selection, defaultPath = [] }: TagSpread
         <EmptySpread spread={spread} selection={selection} />
       ) : (
         <>
-          <Card>
-            <CardContent className="flex flex-col gap-4">
-              {chosen !== null && (
-                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                  <Button type="button" variant="outline" onClick={() => zoomTo([])}>
-                    <ArrowLeft aria-hidden="true" data-icon="inline-start" />
-                    {tagSpreadTexts.backToAll}
-                  </Button>
-                  {parent !== null && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => zoomTo(shownPath.slice(0, -1))}
-                      className="h-auto min-h-11 max-w-full shrink py-1 whitespace-normal md:h-auto md:min-h-10"
-                    >
-                      <ChevronUp aria-hidden="true" data-icon="inline-start" />
-                      <span className="kn-label">{tagSpreadTexts.levelUp(nodeText(parent))}</span>
-                    </Button>
-                  )}
-                </div>
-              )}
-              <h3
-                id={headingId}
-                ref={heading}
-                tabIndex={-1}
-                className={cn(
-                  "kn-label w-fit max-w-full rounded-sm text-lg font-medium",
-                  // The chip of a tag keeps the type it has everywhere else.
-                  chosen?.kind !== "tag" && "font-heading",
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
+            <Card className="justify-center lg:col-span-4">
+              <CardContent className="flex flex-col gap-4">
+                {hasSlices(rows) ? (
+                  <>
+                    <TagSunburst
+                      // Another choice starts without a pointed slice.
+                      key={foundPath.join("/")}
+                      spread={spread}
+                      nodes={rows}
+                      shownPath={shownPath}
+                      chosen={chosen === null ? null : { node: chosen, path: foundPath }}
+                      currency={currency}
+                      onChoose={setPath}
+                      onUp={chosen === null ? undefined : () => setPath(upPath)}
+                    />
+                    <p className="text-center text-muted-foreground">{tagSpreadTexts.thinSlices}</p>
+                  </>
+                ) : (
+                  <p className="text-center text-muted-foreground">{tagSpreadTexts.nothingToDraw}</p>
                 )}
-              >
-                {chosen === null ? tagSpreadTexts.allTags : <NodeName node={chosen} />}
-              </h3>
-              <Details spread={spread} node={chosen} currency={currency} />
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+            <Card className="lg:col-span-3">
+              <CardContent className="flex flex-col gap-4">
+                {chosen !== null && (
+                  <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                    <Button type="button" variant="outline" onClick={() => zoomTo([])}>
+                      <ArrowLeft aria-hidden="true" data-icon="inline-start" />
+                      {tagSpreadTexts.backToAll}
+                    </Button>
+                    {parent !== null && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => zoomTo(upPath)}
+                        className="h-auto min-h-11 max-w-full shrink py-1 whitespace-normal md:h-auto md:min-h-10"
+                      >
+                        <ChevronUp aria-hidden="true" data-icon="inline-start" />
+                        <span className="kn-label">
+                          {tagSpreadTexts.levelUp(spreadNodeText(parent))}
+                        </span>
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <h3
+                  id={headingId}
+                  ref={heading}
+                  tabIndex={-1}
+                  className={cn(
+                    "kn-label w-fit max-w-full rounded-sm text-lg font-medium",
+                    // The chip of a tag keeps the type it has everywhere else.
+                    chosen?.kind !== "tag" && "font-heading",
+                  )}
+                >
+                  {chosen === null ? tagSpreadTexts.allTags : <NodeName node={chosen} />}
+                </h3>
+                <Details spread={spread} node={chosen} currency={currency} />
+              </CardContent>
+            </Card>
+          </div>
           <Card className="gap-0 py-0">
-            <SpreadTable
-              rows={rows}
-              parentPath={shownPath}
-              currency={currency}
-              headingId={headingId}
-              onZoom={zoomTo}
-            />
-            <SpreadCards
-              rows={rows}
-              parentPath={shownPath}
-              currency={currency}
-              headingId={headingId}
-              onZoom={zoomTo}
-            />
+            {/* The heading names the chosen leaf, and the rows are parts of its parent. */}
+            {leafChosen && (
+              <span id={rowsNameId} hidden>
+                {parent === null ? tagSpreadTexts.allTags : spreadNodeText(parent)}
+              </span>
+            )}
+            <SpreadTable {...rowsProps} />
+            <SpreadCards {...rowsProps} />
           </Card>
-          <RowNotes rows={rows} />
+          <RowNotes rows={rows} chosen={chosen} />
         </>
       )}
     </section>
   );
 }
 
-/** The shape of the tab while it loads: the form, the chosen slice, then rows or cards. */
+/** The shape of the tab while it loads: the form, the ring, the chosen slice, then rows or cards. */
 export function TagSpreadSkeleton() {
   return (
     <div aria-busy="true" aria-label={tagSpreadTexts.loading} className="flex flex-col gap-6">
@@ -491,12 +575,23 @@ export function TagSpreadSkeleton() {
       </div>
       <div className="flex flex-col gap-4">
         <Skeleton className="h-7 w-64" />
-        <Card>
-          <CardContent className="flex flex-col gap-4">
-            <Skeleton className="h-7 w-40" />
-            <Skeleton className="h-11 w-32" />
-          </CardContent>
-        </Card>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
+          <Card className="lg:col-span-4">
+            <CardContent className="flex flex-col items-center gap-4">
+              <div className="relative aspect-square w-full max-w-md">
+                <Skeleton className="size-full rounded-full" />
+                <div className="absolute inset-0 m-auto size-9/25 rounded-full bg-card md:size-7/25" />
+              </div>
+              <Skeleton className="h-5 w-64" />
+            </CardContent>
+          </Card>
+          <Card className="lg:col-span-3">
+            <CardContent className="flex flex-col gap-4">
+              <Skeleton className="h-7 w-40" />
+              <Skeleton className="h-11 w-32" />
+            </CardContent>
+          </Card>
+        </div>
         <Card className="gap-0 py-0">
           <div className="hidden flex-col divide-y md:flex">
             {Array.from({ length: 4 }, (_, index) => (

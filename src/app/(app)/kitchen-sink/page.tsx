@@ -389,7 +389,9 @@ import {
   sampleEmptySpread,
   sampleInflowSpread,
   sampleLongTag,
+  sampleManyTagsSpread,
   sampleNameTakenState,
+  sampleOneTagSpread,
   samplePageTags,
   samplePaletteTags,
   sampleRefusedTags,
@@ -398,6 +400,7 @@ import {
   sampleSelectionTags,
   sampleSpreadCategoryPath,
   sampleSpreadCurrencies,
+  sampleSpreadLeafPath,
   sampleSpreadMonthSelection,
   sampleSpreadSelection,
   sampleSpreadTagPath,
@@ -4586,6 +4589,19 @@ export default function KitchenSinkPage() {
             currencies={sampleSpreadCurrencies}
           />
           <TagSpreadView spread={sampleEmptySpread} selection={sampleSpreadMonthSelection} />
+        </State>
+        <State title="Rozkład tagów — jeden tag">
+          <TagSpreadView spread={sampleOneTagSpread} selection={sampleSpreadSelection} />
+        </State>
+        <State title="Rozkład tagów — wiele tagów">
+          <TagSpreadView spread={sampleManyTagsSpread} selection={sampleSpreadSelection} />
+        </State>
+        <State title="Rozkład tagów — wybrany wycinek bez podziału">
+          <TagSpreadView
+            spread={sampleTagSpread}
+            selection={sampleSpreadSelection}
+            defaultPath={sampleSpreadLeafPath}
+          />
         </State>
         <State title="Rozkład tagów — ładowanie">
           <TagSpreadSkeleton />

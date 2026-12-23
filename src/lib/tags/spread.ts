@@ -1,7 +1,7 @@
 // The spread of the tags as a tree: the tags, the root categories of what each
 // spent, and the subcategories or labels below them. The table and the chart
 // of the page draw the same tree, so they cannot disagree. The rules of the
-// amounts are in `spread-queries.ts`.
+// amounts are in `spread-queries.ts`, the shapes of the chart in `sunburst.ts`.
 //
 // The rules of the tree:
 // - The nodes of one level go from the largest amount, equal ones by name in
@@ -79,7 +79,7 @@ function sumOf(items: readonly { amountMinor: bigint }[]): bigint {
 }
 
 /** `part` of `total` in basis points, rounded half up; both above zero. */
-function toBps(part: bigint, total: bigint): number {
+export function toBps(part: bigint, total: bigint): number {
   return Number((part * 20_000n + total) / (2n * total));
 }
 

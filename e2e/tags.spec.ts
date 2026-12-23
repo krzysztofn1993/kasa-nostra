@@ -31,14 +31,14 @@ import { closeToasts, expectRedirectToast, expectToast } from "./toast";
 // transactions. The filter by tags and the sums of the list are tested on the
 // fixtures. The page "Tagi" shows the fixtures too, but renames, recolours and
 // deletes only a tag the test wrote. Its tab "Rozkład" (the expenses of the
-// tags by category) is tested on the fixtures, and every kind of its rows on
-// transactions the test writes in another month no other file opens. Each test
-// takes away the tags it puts on or makes, in a `finally` and straight in the
-// database, so the other files and the screenshots see the fixtures only; the
-// history entries stay, recorded today, outside the months the other files
-// open. Only correct sign-ins here: the sign-in throttle is shared by the
-// server. A page left by a link stays in the document, hidden, so the locators
-// take the visible one.
+// tags by category, as a table and a ring chart with one zoom) is tested on
+// the fixtures, and every kind of its rows and slices on transactions the test
+// writes in another month no other file opens. Each test takes away the tags
+// it puts on or makes, in a `finally` and straight in the database, so the
+// other files and the screenshots see the fixtures only; the history entries
+// stay, recorded today, outside the months the other files open. Only correct
+// sign-ins here: the sign-in throttle is shared by the server. A page left by
+// a link stays in the document, hidden, so the locators take the visible one.
 
 const DESCRIPTION = "Zakupy 7";
 
@@ -448,21 +448,125 @@ function zoomButton(page: Page, name: string): Locator {
 function sliceAmount(page: Page, name: string): Locator {
   return spread(page)
     .locator("[data-slot=card]")
-    .first()
+    .filter({ has: page.getByRole("heading", { level: 3 }) })
     .locator("dl > div")
     .filter({ has: page.getByText(name, { exact: true }) })
     .locator("dd");
 }
 
+/** The slices of the shown drawing of the chart: the other one, for another width, is hidden. */
+function chartSlices(page: Page): Locator {
+  return spread(page).locator("[data-slice]").filter({ visible: true });
+}
+
+/** The slice at the end of a path of names, from the tag down. */
+async function chartSlice(page: Page, ...names: string[]): Promise<Locator> {
+  const keys = new Map([
+    ["Bezpośrednio w kategorii", "direct"],
+    ["Bez kategorii", "uncategorized"],
+  ]);
+  await onDatabase(async (db) => {
+    const named = [
+      ...(await db.select({ id: categories.id, name: categories.name }).from(categories)),
+      ...(await db.select({ id: tags.id, name: tags.name }).from(tags)),
+    ];
+    named.forEach(({ id, name }) => keys.set(name, id));
+  });
+  const path = names.map((name) => keys.get(name) ?? `label:${name.toLowerCase()}`).join("/");
+  return spread(page).locator(`[data-slice="${path}"]`).filter({ visible: true });
+}
+
+/**
+ * A point of the window inside a slice, which is scrolled into view. A slice is
+ * bent, so the middle of its box can lie outside it.
+ */
+async function pointIn(target: Locator): Promise<{ x: number; y: number }> {
+  await hydrated(target.page(), target);
+  return target.evaluate((element) => {
+    const path = element as SVGPathElement;
+    path.ownerSVGElement!.scrollIntoView({ block: "center" });
+    const toWindow = path.getScreenCTM()!;
+    const box = path.getBBox();
+    const steps = 60;
+    const inside: { x: number; y: number }[] = [];
+    for (let column = 1; column < steps; column++) {
+      for (let row = 1; row < steps; row++) {
+        const point = new DOMPoint(
+          box.x + (box.width * column) / steps,
+          box.y + (box.height * row) / steps,
+        );
+        if (path.isPointInFill(point)) {
+          const { x, y } = point.matrixTransform(toWindow);
+          if (document.elementFromPoint(x, y) === path) {
+            inside.push({ x, y });
+          }
+        }
+      }
+    }
+    if (inside.length === 0) {
+      throw new Error("No point of the slice can be pressed");
+    }
+    return inside[Math.floor(inside.length / 2)];
+  });
+}
+
+async function pointAt(page: Page, target: Locator): Promise<void> {
+  const { x, y } = await pointIn(target);
+  await page.mouse.move(x, y);
+}
+
+/** Clicks inside a slice, and then points at nothing. */
+async function clickSlice(page: Page, target: Locator): Promise<void> {
+  const { x, y } = await pointIn(target);
+  await page.mouse.click(x, y);
+  await page.mouse.move(0, 0);
+}
+
+/** The text in the middle of the chart. */
+function chartMiddle(page: Page): Locator {
+  return spread(page).locator("[data-slot=sunburst-middle]").filter({ visible: true });
+}
+
+/** Clicks in the middle of the chart, on its text, and then points at nothing. */
+async function clickMiddle(page: Page): Promise<void> {
+  await chartMiddle(page).scrollIntoViewIfNeeded();
+  const box = (await chartMiddle(page).boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.move(0, 0);
+}
+
 /** The month of the transactions of `insertOwnSpread`, which no other file opens. */
 const SPREAD_MONTH = { from: "2023-11-01", to: "2023-11-30" };
 
+type OwnSpreadRow = { amountMinor: bigint; parts: [string, bigint, string?][] };
+
+/** Five expenses over every kind of row, and an inflow. */
+const EVERY_KIND_OF_ROW: OwnSpreadRow[] = [
+  // A split with a positive part: "Podkategoria 1" ends below zero.
+  { amountMinor: -9000n, parts: [["Podkategoria 2", -12000n], ["Podkategoria 1", 3000n]] },
+  // Booked on the root that has subcategories.
+  { amountMinor: -2000n, parts: [["Kategoria B", -2000n]] },
+  { amountMinor: -5000n, parts: [["Kategoria A", -4000n, "Etykieta 1"], ["Kategoria A", -1000n, "Bez etykiety"]] },
+  { amountMinor: -700n, parts: [] },
+  // The parts miss 1,50.
+  { amountMinor: -1150n, parts: [["Podkategoria 2", -1000n]] },
+  { amountMinor: 8000n, parts: [] },
+];
+
+/** One expense whose positive part takes the whole of "Kategoria B" below zero. */
+const CATEGORY_BELOW_ZERO: OwnSpreadRow[] = [
+  { amountMinor: -5000n, parts: [["Kategoria A", -8000n, "Etykieta 1"], ["Podkategoria 1", 3000n]] },
+];
+
 /**
- * Writes five expenses and an inflow in November 2023: the expenses with the
- * tag `spent`, over every kind of row, and the inflow with the tag `received`
- * alone.
+ * Writes the transactions of `rows` in November 2023: the expenses with the
+ * tag `spent`, and the inflows with the tag `received` alone.
  */
-async function insertOwnSpread(spent: string, received: string): Promise<void> {
+async function insertOwnSpread(
+  spent: string,
+  received: string,
+  rows: readonly OwnSpreadRow[] = EVERY_KIND_OF_ROW,
+): Promise<void> {
   await onDatabase(async (db) => {
     const [account] = await db
       .select({ id: accounts.id })
@@ -475,17 +579,6 @@ async function insertOwnSpread(spent: string, received: string): Promise<void> {
     );
     const spentId = await insertTag(db, spent, "tag_5");
     const receivedId = await insertTag(db, received, "tag_6");
-    const rows: { amountMinor: bigint; parts: [string, bigint, string?][] }[] = [
-      // A split with a positive part: "Podkategoria 1" ends below zero.
-      { amountMinor: -9000n, parts: [["Podkategoria 2", -12000n], ["Podkategoria 1", 3000n]] },
-      // Booked on the root that has subcategories.
-      { amountMinor: -2000n, parts: [["Kategoria B", -2000n]] },
-      { amountMinor: -5000n, parts: [["Kategoria A", -4000n, "Etykieta 1"], ["Kategoria A", -1000n, "Bez etykiety"]] },
-      { amountMinor: -700n, parts: [] },
-      // The parts miss 1,50.
-      { amountMinor: -1150n, parts: [["Podkategoria 2", -1000n]] },
-      { amountMinor: 8000n, parts: [] },
-    ];
     for (const [index, { amountMinor, parts }] of rows.entries()) {
       const [transaction] = await db
         .insert(transactions)
@@ -1346,6 +1439,161 @@ for (const [name, viewport] of [
       }
     });
 
+    test("a click in the chart and a zoom in the table move both together, and the middle leads up", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto("/tags?view=spread");
+      const categoryB = await chartSlice(page, "wyjazd A", "Kategoria B");
+      const subcategory = await chartSlice(page, "wyjazd A", "Kategoria B", "Podkategoria 2");
+      // Two tags with a category and a subcategory each: three rings, or two on a phone.
+      const threeRings = viewport.width >= 768;
+      await expect(chartSlices(page)).toHaveCount(threeRings ? 6 : 4);
+      await expect(subcategory).toHaveCount(threeRings ? 1 : 0);
+      // What was spent, not the sum of the slices, and no share.
+      await expect(chartMiddle(page)).toHaveText(/^Wszystkie tagi20,70\szł$/);
+
+      await clickSlice(page, await chartSlice(page, "wyjazd A"));
+      await expect(slice(page, "wyjazd A")).toBeVisible();
+      await expect(slice(page, "wyjazd A")).not.toBeFocused();
+      await expect(spreadRows(page)).toHaveText([/^Kategoria B.*20,70\szł/]);
+      await expect(chartSlices(page)).toHaveCount(2);
+      await expect(subcategory).toHaveCount(1);
+      await expect(chartMiddle(page)).toHaveText(/^wyjazd A20,70\szł$/);
+
+      await zoomButton(page, "Kategoria B").click();
+      await expect(slice(page, "Kategoria B")).toBeFocused();
+      await expect(chartSlices(page)).toHaveCount(1);
+      await expect(categoryB).toHaveCount(0);
+      await expect(subcategory).toHaveCount(1);
+      await expect(chartMiddle(page)).toHaveText(/^Kategoria B20,70\szł$/);
+
+      // One level at a time, as "Poziom wyżej".
+      await clickMiddle(page);
+      await expect(slice(page, "wyjazd A")).toBeVisible();
+      await expect(spreadRows(page)).toHaveText([/^Kategoria B/]);
+      await expect(chartSlices(page)).toHaveCount(2);
+      await clickMiddle(page);
+      await expect(slice(page, "Wszystkie tagi")).toBeVisible();
+      await expect(spreadRows(page)).toHaveCount(2);
+      // There is nothing above.
+      await clickMiddle(page);
+      await expect(slice(page, "Wszystkie tagi")).toBeVisible();
+
+      // A slice of an outer ring is opened at once.
+      await clickSlice(page, categoryB);
+      await expect(slice(page, "Kategoria B")).toBeVisible();
+      await expect(spreadRows(page)).toHaveText([/^Podkategoria 2/]);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+    });
+
+    test("a slice that does not unfold is chosen with its row, and one step up only clears the choice", async ({
+      page,
+    }) => {
+      try {
+        await insertOwnSpread("tag e2e rozkład", "tag e2e wpływ");
+        await signIn(page);
+        await page.goto(`/tags?${new URLSearchParams({ view: "spread", ...SPREAD_MONTH })}`);
+        const tag = "tag e2e rozkład";
+        const chosenRow = spread(page).locator("[aria-current=true]").filter({ visible: true });
+        const up = spread(page).getByRole("button", { name: /^Poziom wyżej: / });
+        const wholeCategory = [
+          /^Podkategoria 2.*130,00\szł/,
+          /^Bezpośrednio w kategorii.*20,00\szł/,
+          /^Podkategoria 1.*-30,00\szł/,
+        ];
+        // The tag with inflows only has no slice.
+        await expect(await chartSlice(page, "tag e2e wpływ")).toHaveCount(0);
+        await clickSlice(page, await chartSlice(page, tag));
+        await expect(slice(page, tag)).toBeVisible();
+
+        // A slice of the outer ring: 130 of the 150 above zero in 120 of 178,50.
+        const subcategory = await chartSlice(page, tag, "Kategoria B", "Podkategoria 2");
+        await pointAt(page, subcategory);
+        await expect(chartMiddle(page)).toHaveText(/^Podkategoria 2130,00\szł58,26%$/);
+        // Below zero, so only the table has it.
+        await expect(await chartSlice(page, tag, "Kategoria B", "Podkategoria 1")).toHaveCount(0);
+        await page.mouse.move(0, 0);
+        await expect(chartMiddle(page)).toHaveText(/^tag e2e rozkład178,50\szł$/);
+
+        await clickSlice(page, subcategory);
+        await expect(slice(page, "Podkategoria 2")).toBeVisible();
+        await expect(sliceAmount(page, "Wydatki")).toHaveText(/^130,00\szł$/);
+        await expect(
+          spread(page).getByRole("link", { name: "Pokaż transakcje", exact: true }),
+        ).toHaveAttribute("href", /&category=[0-9a-f-]{36}/);
+        await expect(spreadRows(page)).toHaveText(wholeCategory);
+        await expect(chosenRow).toHaveText([/^Podkategoria 2/]);
+        await expect(chartSlices(page)).toHaveCount(2);
+        await expect(chartMiddle(page)).toHaveText(/^Podkategoria 2130,00\szł86,67%$/);
+
+        await expect(up).toHaveAccessibleName("Poziom wyżej: Kategoria B");
+        await up.click();
+        await expect(slice(page, "Kategoria B")).toBeFocused();
+        await expect(chosenRow).toHaveCount(0);
+        await expect(spreadRows(page)).toHaveText(wholeCategory);
+        await expect(chartSlices(page)).toHaveCount(2);
+
+        // Its list is wider, which is said once, with the amounts of the slice.
+        await clickSlice(
+          page,
+          await chartSlice(page, tag, "Kategoria B", "Bezpośrednio w kategorii"),
+        );
+        await expect(slice(page, "Bezpośrednio w kategorii")).toBeVisible();
+        await expect(chosenRow).toHaveText([/^Bezpośrednio w kategorii/]);
+        await expect(spread(page).getByText(/^Link przy „Bezpośrednio w kategorii”/)).toHaveCount(1);
+        await expect(spread(page).getByText(/^Lista liczy całe transakcje/)).toHaveCount(0);
+
+        // The middle takes the same two steps.
+        await clickMiddle(page);
+        await expect(slice(page, "Kategoria B")).toBeVisible();
+        await expect(chosenRow).toHaveCount(0);
+        await expect(spreadRows(page)).toHaveText(wholeCategory);
+        await clickMiddle(page);
+        await expect(slice(page, tag)).toBeVisible();
+
+        await clickSlice(page, await chartSlice(page, tag, "Bez kategorii"));
+        await expect(slice(page, "Bez kategorii")).toBeVisible();
+        await expect(up).toHaveAccessibleName(`Poziom wyżej: ${tag}`);
+        await spread(page).getByRole("button", { name: "Wróć do wszystkich tagów" }).click();
+        await expect(slice(page, "Wszystkie tagi")).toBeFocused();
+      } finally {
+        await restoreTags();
+      }
+    });
+
+    test("a category below zero opened from the table has a line in place of the chart", async ({
+      page,
+    }) => {
+      try {
+        await insertOwnSpread("tag e2e rozkład", "tag e2e wpływ", CATEGORY_BELOW_ZERO);
+        await signIn(page);
+        await page.goto(`/tags?${new URLSearchParams({ view: "spread", ...SPREAD_MONTH })}`);
+        const nothing = spread(page).getByText("więc nie ma czego narysować");
+        await hydrated(page, zoomButton(page, "tag e2e rozkład"));
+        await zoomButton(page, "tag e2e rozkład").click();
+        await expect(spreadRows(page)).toHaveText([
+          /^Kategoria A.*80,00\szł.*100,00%/,
+          /^Kategoria B.*-30,00\szł.*—/,
+        ]);
+        await expect(chartMiddle(page)).toHaveCount(1);
+        await expect(nothing).toHaveCount(0);
+
+        await zoomButton(page, "Kategoria B").click();
+        await expect(slice(page, "Kategoria B")).toBeFocused();
+        await expect(nothing).toBeVisible();
+        await expect(chartMiddle(page)).toHaveCount(0);
+        await expect(spreadRows(page)).toHaveText([/^Podkategoria 1.*-30,00\szł.*—/]);
+
+        await spread(page).getByRole("button", { name: "Poziom wyżej: tag e2e rozkład" }).click();
+        await expect(chartMiddle(page)).toHaveCount(1);
+      } finally {
+        await restoreTags();
+      }
+    });
+
     test("a tag is renamed, and the name of another tag is refused under the field", async ({
       page,
     }) => {
@@ -1642,6 +1890,27 @@ test("the list opens on typing, a click or the down arrow, and Escape closes it"
   } finally {
     await restoreTags();
   }
+});
+
+test.describe("on a phone with touch", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("a tapped slice zooms the chart, and is not left in its middle after the way back", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.goto("/tags?view=spread");
+    const { x, y } = await pointIn(await chartSlice(page, "wyjazd A"));
+    await page.touchscreen.tap(x, y);
+    await expect(slice(page, "wyjazd A")).toBeVisible();
+    await expect(spreadRows(page)).toHaveText([/^Kategoria B/]);
+    await expect(chartMiddle(page)).toHaveText(/^wyjazd A20,70\szł$/);
+
+    await spread(page).getByRole("button", { name: "Wróć do wszystkich tagów" }).tap();
+    await expect(slice(page, "Wszystkie tagi")).toBeVisible();
+    await expect(chartMiddle(page)).toHaveText(/^Wszystkie tagi20,70\szł$/);
+    await expect(spread(page).locator("[data-slot=sunburst-outline]")).toHaveCount(0);
+  });
 });
 
 test.describe("on a phone", () => {

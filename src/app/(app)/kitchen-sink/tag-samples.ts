@@ -254,6 +254,55 @@ export const sampleTagSpread: TagSpread = buildTagSpread(
 export const sampleSpreadTagPath = [tripA.id];
 export const sampleSpreadCategoryPath = [tripA.id, rootWithChildren.id];
 
+/** The parts of that category itself, chosen in the chart: a slice that does not unfold. */
+export const sampleSpreadLeafPath = [...sampleSpreadCategoryPath, "direct"];
+
+/** One tag, so its slice is a full ring. */
+export const sampleOneTagSpread: TagSpread = buildTagSpread(
+  {
+    tags: [{ ...repair, inflowMinor: 0n }],
+    leaves: [
+      spentIn(repair, 180000n, rootWithChildren, subcategory(1)),
+      spentIn(repair, 70000n, rootWithChildren, subcategory(2)),
+      spentIn(repair, 50000n, plainRoot),
+    ],
+    currencyTotals: [{ currency: "PLN", expenseMinor: 300000n }],
+  },
+  sampleSpreadSelection,
+);
+
+/** What each of 18 tags spent: the first eight much more than the other ten. */
+const manyTagAmounts = [
+  900000n, 640000n, 480000n, 350000n, 260000n, 190000n, 140000n, 100000n, 27000n, 24000n, 21000n,
+  18000n, 15000n, 12000n, 10000n, 8000n, 6000n, 4000n,
+];
+
+/**
+ * More tags than the palette has colours, so two colours repeat, ten of them
+ * under 1% of the whole each. Every tag spent in two places of one category
+ * and in another category.
+ */
+export const sampleManyTagsSpread: TagSpread = buildTagSpread(
+  {
+    tags: manyTagAmounts.map((_, index) => ({ ...sampleTagsOfEveryColor[index], inflowMinor: 0n })),
+    leaves: manyTagAmounts.flatMap((amountMinor, index) => {
+      const tag = sampleTagsOfEveryColor[index];
+      return [
+        spentIn(tag, amountMinor / 2n, rootWithChildren, subcategory(1)),
+        spentIn(tag, amountMinor / 5n, rootWithChildren, subcategory(2)),
+        spentIn(tag, (amountMinor * 3n) / 10n, plainRoot),
+      ];
+    }),
+    currencyTotals: [
+      {
+        currency: "PLN",
+        expenseMinor: manyTagAmounts.reduce((sum, amountMinor) => sum + amountMinor, 0n),
+      },
+    ],
+  },
+  sampleSpreadSelection,
+);
+
 /** Tags with refunds and no expense. */
 export const sampleInflowSpread: TagSpread = buildTagSpread(
   {
