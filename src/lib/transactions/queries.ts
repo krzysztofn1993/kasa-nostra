@@ -56,7 +56,7 @@ import {
   transactionTags,
 } from "../db/schema.ts";
 import { uuidIn } from "../db/uuid-any.ts";
-import type { CategoryId, PersonId, TagId, TransactionId } from "../ids.ts";
+import type { AccountId, CategoryId, PersonId, TagId, TransactionId } from "../ids.ts";
 import { countedPartLabel } from "../reporting/part-rules-sql.ts";
 import { inView } from "../reporting/view-sql.ts";
 import { type FixedPlanHint, readFixedPlanHints } from "../fixed-plan/queries.ts";
@@ -87,6 +87,15 @@ export const TRANSACTIONS_PAGE_SIZE = 50;
 export type PartCategory = { categoryName: string; parentCategoryName: string | null };
 
 /**
+ * A part of a listed transaction with the IDs a value link is built from: the
+ * category of the part and its parent category, null when it is a root.
+ */
+export type ListPartCategory = PartCategory & {
+  categoryId: CategoryId;
+  parentCategoryId: CategoryId | null;
+};
+
+/**
  * What a quick approval from the list needs of a row it is offered on: the
  * target of the only part (null without parts), and for a row without parts
  * the target of the occurrence of a fixed item it paid (null otherwise).
@@ -101,13 +110,15 @@ export type TransactionListItem = Pick<
   "id" | "bookingDate" | "description" | "amountMinor" | "reportingScopeOverride"
 > & {
   accountName: string;
+  /** The account of the transaction, so a value link can filter by it. */
+  accountId: AccountId;
   /** Whether the transaction has a comment; the list shows only that it has one. */
   hasComment: boolean;
   /** The currency of the account, which is the currency of the transaction. */
   currency: string;
   state: ClassificationState;
   /** In the order of the part IDs. */
-  parts: PartCategory[];
+  parts: ListPartCategory[];
   hasPossibleDuplicate: boolean;
   /** The current suggestion of a category, or null without one. */
   categorySuggestion: CategorySuggestionMark | null;
@@ -253,6 +264,7 @@ const partColumns = {
   categoryId: transactionParts.categoryId,
   categoryName: categories.name,
   parentCategoryName: parentCategories.name,
+  parentCategoryId: categories.parentId,
   amountMinor: transactionParts.amountMinor,
   label: transactionParts.label,
   reportingClass: transactionParts.reportingClass,
@@ -284,7 +296,6 @@ async function readPartDetails(db: NodePgDatabase, id: TransactionId) {
       ...partColumns,
       categoryType: categories.type,
       categoryKind: categories.kind,
-      categoryParentId: categories.parentId,
       categoryHasChildren,
     })
     .from(transactionParts)
@@ -563,6 +574,7 @@ export async function listTransactions(
       bookingDate: transactions.bookingDate,
       description: transactions.description,
       accountName: accounts.name,
+      accountId: transactions.accountId,
       currency: accounts.currency,
       amountMinor: transactions.amountMinor,
       reportingScopeOverride: transactions.reportingScopeOverride,
@@ -609,9 +621,11 @@ export async function listTransactions(
     const own = partsByTransaction.get(row.id) ?? [];
     return {
       ...row,
-      parts: own.map(({ categoryName, parentCategoryName }) => ({
+      parts: own.map(({ categoryName, parentCategoryName, categoryId, parentCategoryId }) => ({
         categoryName,
         parentCategoryName,
+        categoryId,
+        parentCategoryId,
       })),
       hasPossibleDuplicate: paired.has(row.id),
       categorySuggestion: suggestions.get(row.id) ?? null,
@@ -823,7 +837,7 @@ export async function getTransaction(
         categoryType: part.categoryType,
         categoryKind: part.categoryKind,
         categorySelectable: isSelectableCategory({
-          parentId: part.categoryParentId,
+          parentId: part.parentCategoryId,
           hasChildren: part.categoryHasChildren,
         }),
         amountMinor: part.amountMinor,

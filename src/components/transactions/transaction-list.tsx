@@ -159,6 +159,7 @@ function DescriptionLink({
 }) {
   return (
     <Link
+      data-slot="transaction-description"
       href={transactionDetailsHref(item.id, position.filters, position.page)}
       className={cn(
         "kn-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline",

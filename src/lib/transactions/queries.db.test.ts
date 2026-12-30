@@ -38,7 +38,7 @@ import {
 import { CLASSIFICATION_STATE_CASES } from "@/lib/transactions/classification-state-cases";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
 import { approveCategory } from "@/lib/transactions/classification-write";
-import type { TransactionFilters } from "@/lib/transactions/filters";
+import { filtersWithValue, tagsFilter, type TransactionFilters } from "@/lib/transactions/filters";
 import {
   getTransaction,
   listMoveGroups,
@@ -178,14 +178,25 @@ describe("listTransactions", () => {
         bookingDate: "2026-04-01",
         description: "opis 1",
         accountName: "konto 1",
+        accountId: account,
         currency: "EUR",
         amountMinor: -1234n,
         reportingScopeOverride: null,
         hasComment: false,
         state: "approved",
         parts: [
-          { categoryName: "Podkategoria 1", parentCategoryName: "Kategoria A" },
-          { categoryName: "Kategoria A", parentCategoryName: null },
+          {
+            categoryName: "Podkategoria 1",
+            parentCategoryName: "Kategoria A",
+            categoryId: child,
+            parentCategoryId: root,
+          },
+          {
+            categoryName: "Kategoria A",
+            parentCategoryName: null,
+            categoryId: root,
+            parentCategoryId: null,
+          },
         ],
         hasPossibleDuplicate: false,
         categorySuggestion: null,
@@ -507,6 +518,79 @@ describe("listTransactions with filters", () => {
 
     expect(await listed({ account: first })).toEqual([onFirst]);
     expect(await listed({ account: second })).toEqual([onSecond]);
+  });
+
+  it("keeps the clicked row and only rows of its value, for every kind of value", async () => {
+    const accountA = await insertAccount(db, { name: "konto A" });
+    const accountB = await insertAccount(db, { name: "konto B" });
+    const root = await insertRoot();
+    const child = await insertCategory({
+      parentId: root,
+      name: "Podkategoria 1",
+      kind: "expense",
+      position: 0,
+    });
+    const labeledRoot = await insertCategory({
+      name: "Kategoria L",
+      kind: "expense",
+      type: "labeled",
+    });
+    const tagA = await insertTag(db, "wyjazd A");
+    const tagB = await insertTag(db, "wyjazd B");
+    const part = [{ amountMinor: -1n }];
+
+    // The clicked row: 2026-03-10, account A, a part in the subcategory and a
+    // part in a labeled category with a label, and two tags.
+    const clicked = await insertOn(accountA, child, "2026-03-10", {}, [
+      { amountMinor: -1n },
+      { categoryId: labeledRoot, amountMinor: -1n, label: "Etykieta Ś" },
+    ]);
+    await db.insert(transactionTags).values([
+      { transactionId: clicked, tagId: tagA },
+      { transactionId: clicked, tagId: tagB },
+    ]);
+    // Other rows, each differing from the clicked one in a single value.
+    const rDate = await insertOn(accountA, root, "2026-03-11", {}, part); // another day
+    const rAccount = await insertOn(accountB, root, "2026-03-10", {}, part); // another account
+    await db.insert(transactionTags).values([{ transactionId: rAccount, tagId: tagA }]);
+    const rRoot = await insertOn(accountA, root, "2026-03-10", {}, part); // root, not the subcategory
+
+    const asSet = (ids: TransactionId[]) => [...ids].sort();
+
+    // No filter yet: each value keeps the clicked row and only rows of that value.
+    const day = await listed(filtersWithValue({}, { kind: "date", date: "2026-03-10" }));
+    expect(asSet(day)).toEqual(asSet([clicked, rAccount, rRoot]));
+
+    const onA = await listed(filtersWithValue({}, { kind: "account", id: accountA }));
+    expect(asSet(onA)).toEqual(asSet([clicked, rDate, rRoot]));
+
+    const onRoot = await listed(filtersWithValue({}, { kind: "category", id: root }));
+    expect(asSet(onRoot)).toEqual(asSet([clicked, rDate, rAccount, rRoot]));
+
+    const onChild = await listed(filtersWithValue({}, { kind: "category", id: child }));
+    expect(asSet(onChild)).toEqual(asSet([clicked]));
+
+    const onTag = await listed(filtersWithValue({}, { kind: "tag", id: tagA }));
+    expect(asSet(onTag)).toEqual(asSet([clicked, rAccount]));
+
+    // With filters already set — two tags, a date range and a label — the clicked
+    // row stays for every kind of value.
+    const base: TransactionFilters = {
+      tags: tagsFilter([tagA, tagB]),
+      from: "2026-03-01",
+      to: "2026-03-31",
+      label: "Etykieta Ś",
+    };
+    const values = [
+      { kind: "date", date: "2026-03-10" },
+      { kind: "account", id: accountA },
+      { kind: "category", id: root },
+      { kind: "category", id: child },
+      { kind: "tag", id: tagA },
+    ] as const;
+    for (const value of values) {
+      expect(await listed(filtersWithValue(base, value))).toContain(clicked);
+    }
   });
 
   it("keeps the transactions of a person: set on them by hand, else the person of their account", async () => {

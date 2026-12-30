@@ -8,10 +8,13 @@ import {
   TransactionIdSchema,
 } from "@/lib/ids";
 import {
+  filtersWithValue,
   hasFilters,
+  listValueHref,
   parseTransactionFilters,
   parseTransactionsPage,
   tagsFilter,
+  TRANSACTION_LIST_ID,
   transactionDetailsHref,
   type TransactionFilters,
   transactionsHref,
@@ -375,5 +378,70 @@ describe("hasFilters", () => {
     for (const [key, value] of Object.entries(allFilters)) {
       expect(hasFilters({ [key]: value })).toBe(true);
     }
+  });
+});
+
+describe("filtersWithValue", () => {
+  it("a date sets both bounds to that day and keeps every other filter", () => {
+    expect(filtersWithValue(allFilters, { kind: "date", date: "2026-03-10" })).toEqual({
+      ...allFilters,
+      from: "2026-03-10",
+      to: "2026-03-10",
+    });
+  });
+
+  it("an account sets the account and keeps every other filter", () => {
+    const account = AccountIdSchema.parse("01900000-0000-7000-8000-000000000008");
+    expect(filtersWithValue(allFilters, { kind: "account", id: account })).toEqual({
+      ...allFilters,
+      account,
+    });
+  });
+
+  it("a category sets the category and drops the label, a root or a subcategory alike", () => {
+    const root = CategoryIdSchema.parse("01900000-0000-7000-8000-000000000009");
+    const rest: TransactionFilters = { ...allFilters };
+    delete rest.label;
+    expect(filtersWithValue(allFilters, { kind: "category", id: root })).toEqual({
+      ...rest,
+      category: root,
+    });
+    expect(filtersWithValue(allFilters, { kind: "category", id: categoryId })).toEqual({
+      ...rest,
+      category: categoryId,
+    });
+  });
+
+  it("a tag replaces the chosen tags with that one, whatever their number", () => {
+    expect(filtersWithValue(allFilters, { kind: "tag", id: tagC })).toEqual({
+      ...allFilters,
+      tags: [tagC],
+    });
+  });
+
+  it("a second click on the same value changes nothing", () => {
+    const once = filtersWithValue(allFilters, { kind: "category", id: categoryId });
+    expect(filtersWithValue(once, { kind: "category", id: categoryId })).toEqual(once);
+    const day = filtersWithValue(allFilters, { kind: "date", date: "2026-03-10" });
+    expect(filtersWithValue(day, { kind: "date", date: "2026-03-10" })).toEqual(day);
+  });
+});
+
+describe("listValueHref", () => {
+  it("ends with the anchor of the list and never holds a page", () => {
+    const href = listValueHref(allFilters, { kind: "date", date: "2026-03-10" });
+    expect(href.endsWith(`#${TRANSACTION_LIST_ID}`)).toBe(true);
+    expect(paramsOf(href).page).toBeUndefined();
+  });
+
+  it("keeps the other filters in the canonical order of the list", () => {
+    const account = AccountIdSchema.parse("01900000-0000-7000-8000-000000000008");
+    const href = listValueHref(allFilters, { kind: "account", id: account });
+    expect(paramsOf(href)).toMatchObject({
+      from: "2026-03-01",
+      to: "2026-03-31",
+      account,
+      category: categoryId,
+    });
   });
 });

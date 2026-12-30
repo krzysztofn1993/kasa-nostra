@@ -20,6 +20,7 @@ import { fixtureTags } from "./fixtures/tags";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 import { closeToasts, expectRedirectToast, expectToast } from "./toast";
+import { descriptionLinks } from "./transaction-list";
 
 // The tags of a transaction: the card "Tagi" of its details, on the fixture
 // "Zakupy 7", which has none, with the tags of e2e/fixtures/tags.ts, and the
@@ -192,10 +193,11 @@ function sums(page: Page): Locator {
 
 /** The descriptions the list shows, in its order: the rows of the table, or the cards of a phone. */
 function shownDescriptions(page: Page): Locator {
-  return page
-    .locator("tbody tr, ul[aria-label=Transakcje] > li")
-    .filter({ visible: true })
-    .getByRole("link");
+  return descriptionLinks(
+    page
+      .locator("tbody tr, ul[aria-label=Transakcje] > li")
+      .filter({ visible: true }),
+  );
 }
 
 /** The values of `tag` in the address of the page. */

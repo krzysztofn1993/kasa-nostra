@@ -21,6 +21,7 @@ import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 import { closeToasts } from "./toast";
+import { descriptionLinks } from "./transaction-list";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data; the states of the chat, of
@@ -1209,7 +1210,7 @@ test("hover and keyboard focus are visible on the transaction list", async ({ pa
   await settled(page, "Transakcje", "Transakcje");
   const table = page.getByRole("table");
 
-  await table.getByRole("link").first().hover();
+  await descriptionLinks(table).first().hover();
   await expect(table).toHaveScreenshot("transactions-hover.png", STATE);
 
   // Focus from the keyboard, so that it is :focus-visible.

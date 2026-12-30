@@ -245,6 +245,7 @@ import { newTransactionErrorState } from "@/lib/transactions/manual-action-state
 import { moveErrorState } from "@/lib/transactions/move-action-state";
 import type { MoveGroup } from "@/lib/transactions/move-impact";
 import type { TransactionListItem, TransactionListSum } from "@/lib/transactions/queries";
+import { LIST_ACCOUNT_IDS, LIST_CATEGORY_IDS } from "./list-samples";
 import { settingsErrorState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState } from "@/lib/transactions/split-action-state";
 import { rootFoldKey } from "@/lib/budget/folds";
@@ -514,11 +515,19 @@ const sampleItems: TransactionListItem[] = [
     description: "Przychód firmowy",
     amountMinor: 100000n,
     accountName: "bank 1",
+    accountId: LIST_ACCOUNT_IDS["bank 1"],
     currency: "PLN",
     state: "approved",
     version: "1773500000000001",
     quickApproval: null,
-    parts: [{ categoryName: "Podkategoria 3", parentCategoryName: "Kategoria C" }],
+    parts: [
+      {
+        categoryName: "Podkategoria 3",
+        parentCategoryName: "Kategoria C",
+        categoryId: LIST_CATEGORY_IDS["Podkategoria 3"],
+        parentCategoryId: LIST_CATEGORY_IDS["Kategoria C"],
+      },
+    ],
     hasPossibleDuplicate: false,
     categorySuggestion: null,
     reportingScopeOverride: null,
@@ -531,13 +540,24 @@ const sampleItems: TransactionListItem[] = [
     description: "Do sprawdzenia, z bardzo długim opisem, który musi się zawinąć w wąskiej kolumnie",
     amountMinor: -250000n,
     accountName: "Oszczędności i inwestycje osoby A",
+    accountId: LIST_ACCOUNT_IDS["Oszczędności i inwestycje osoby A"],
     currency: "PLN",
     state: "needs_review",
     version: "1773500000000002",
     quickApproval: null,
     parts: [
-      { categoryName: "Podkategoria 1", parentCategoryName: "Kategoria B" },
-      { categoryName: "Kategoria A", parentCategoryName: null },
+      {
+        categoryName: "Podkategoria 1",
+        parentCategoryName: "Kategoria B",
+        categoryId: LIST_CATEGORY_IDS["Podkategoria 1"],
+        parentCategoryId: LIST_CATEGORY_IDS["Kategoria B"],
+      },
+      {
+        categoryName: "Kategoria A",
+        parentCategoryName: null,
+        categoryId: LIST_CATEGORY_IDS["Kategoria A"],
+        parentCategoryId: null,
+      },
     ],
     hasPossibleDuplicate: true,
     categorySuggestion: null,
@@ -551,6 +571,7 @@ const sampleItems: TransactionListItem[] = [
     description: null,
     amountMinor: -4200n,
     accountName: "Ćwiczebne konto",
+    accountId: LIST_ACCOUNT_IDS["Ćwiczebne konto"],
     currency: "EUR",
     state: "unclassified",
     version: "1773500000000003",
@@ -568,11 +589,19 @@ const sampleItems: TransactionListItem[] = [
     description: "Przelew bez zmiany salda",
     amountMinor: 0n,
     accountName: "bank 1",
+    accountId: LIST_ACCOUNT_IDS["bank 1"],
     currency: "PLN",
     state: "approved",
     version: "1773500000000004",
     quickApproval: null,
-    parts: [{ categoryName: "Kategoria A", parentCategoryName: null }],
+    parts: [
+      {
+        categoryName: "Kategoria A",
+        parentCategoryName: null,
+        categoryId: LIST_CATEGORY_IDS["Kategoria A"],
+        parentCategoryId: null,
+      },
+    ],
     hasPossibleDuplicate: false,
     categorySuggestion: null,
     reportingScopeOverride: null,

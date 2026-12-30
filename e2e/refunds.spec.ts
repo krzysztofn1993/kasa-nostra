@@ -9,6 +9,7 @@ import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 import { expectToast, toast } from "./toast";
+import { descriptionLinks } from "./transaction-list";
 
 // Inflows booked in expense categories, such as refunds from before the
 // built-in refunds category: the filter of the list that finds them, and a
@@ -153,7 +154,7 @@ test("the list finds the inflows booked in expense categories", async ({ page })
 
   await expect(page).toHaveURL("/transactions?attention=income-in-expense");
   // The one refund of the fixtures, booked in an expense subcategory.
-  await expect(bodyRows(page).getByRole("link")).toHaveText(["Zwrot za zakupy"]);
+  await expect(descriptionLinks(bodyRows(page))).toHaveText(["Zwrot za zakupy"]);
   await expect(attention).toHaveValue("income-in-expense");
 });
 
