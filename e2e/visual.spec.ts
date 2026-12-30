@@ -244,7 +244,8 @@ for (const [name, viewport] of [
       test.use({ viewport });
     }
 
-    test("the kitchen sink shows every state", async ({ page }, testInfo) => {
+    // /kitchen-sink is to be removed; skipped at the owner's request
+    test.skip("the kitchen sink shows every state", async ({ page }, testInfo) => {
       // Some 30 tall slices on a wide screen and 50 on a phone, each allowed
       // 20 s, and longer while the baselines are written: more than three
       // times the default 30 s of a test on a slow runner.
