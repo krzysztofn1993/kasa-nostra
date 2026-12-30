@@ -11,6 +11,7 @@ import {
   TransactionListSkeleton,
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
+import { transactionListIntro } from "@/i18n/pl";
 import { verifySession } from "@/lib/auth/dal";
 import { categoryApprovalOptions } from "@/lib/catalog/category-options";
 import {
@@ -41,7 +42,7 @@ export default function TransactionsPage({ searchParams }: PageProps<"/transacti
     <>
       <PageHeader
         title="Transakcje"
-        description="Operacje od najnowszej; zawęź je filtrami."
+        description={transactionListIntro}
         actions={
           <Button asChild>
             <Link href="/transactions/new">

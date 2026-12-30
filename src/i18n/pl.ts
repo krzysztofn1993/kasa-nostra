@@ -293,6 +293,14 @@ export const listValueLinkTexts = {
   tag: (name: string) => `Filtruj po tagu: ${name}`,
 } as const;
 
+/**
+ * The sentence under the title of the transaction list: what the list shows
+ * and that a value of a row can be clicked, on a phone too, where there is no
+ * hover.
+ */
+export const transactionListIntro =
+  "Operacje od najnowszej; zawęź je filtrami albo kliknij w wierszu datę, konto, kategorię lub tag.";
+
 /** The filter of the transaction list by the label of a part, which a link sets. */
 export const labelFilterName = "Etykieta";
 /** The link that drops the label filter and keeps the others. */

@@ -1274,6 +1274,28 @@ test("hover and keyboard focus are visible on the value links of the transaction
   await expect(table).toHaveScreenshot("transactions-value-focus.png", STATE);
 });
 
+// The account of a card focused from the keyboard at 390 px, where the card is
+// a link and the value stands in a group above it.
+test("keyboard focus is visible on the account of a card at 390 px", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await signIn(page);
+  await page.goto("/transactions?q=Wydatek+w+euro");
+  await settled(page, "Transakcje", "Transakcje");
+  const card = page.locator('ul[aria-label="Transakcje"] > li').first();
+  const account = card.getByRole("link", {
+    name: listValueLinkTexts.account("Ćwiczebne konto"),
+    exact: true,
+  });
+
+  // Focus from the keyboard, so that it is :focus-visible.
+  await page.mouse.move(0, 0);
+  await account.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(account).toBeFocused();
+  await expect(card).toHaveScreenshot("transactions-value-focus-phone.png", STATE);
+});
+
 test("keyboard focus is visible on the sign-in form", async ({ page }) => {
   await page.goto("/login");
   await expect(page.getByRole("heading", { level: 1, name: "Logowanie" })).toBeVisible();

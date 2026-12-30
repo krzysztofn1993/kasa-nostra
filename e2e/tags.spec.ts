@@ -1931,21 +1931,26 @@ test.describe("on a phone", () => {
     await expect(menu).toHaveCount(0);
   });
 
-  test("a press on a chip of a card or beside it opens the transaction, one on its button the panel", async ({
+  test("a press on a chip of a card filters by its tag, one beside it opens the transaction, one on its button the panel", async ({
     page,
   }) => {
     await signIn(page);
     await page.goto("/transactions?q=Zakupy+4");
     await expect(rowChips(page, "Zakupy 4")).toHaveText(["wyjazd A", "wyjazd B 2026"]);
     await hydrated(page, rowButton(page, "Zakupy 4"));
+    const trip = fixtureTags.find((tag) => tag.name === "wyjazd A");
+    expect(trip).toBeDefined();
 
-    // The button takes the presses of a 44 px box, the link of the card those
-    // on a chip and at the end of the line.
+    // The button takes the presses of a 44 px box, the chip takes the presses
+    // on its own text and on the room grown around it, and a press beside the
+    // chip still reaches the link of the card, not a value.
     const presses = await rowChips(page, "Zakupy 4")
       .first()
       .evaluate((chip) => {
-        const card = chip.closest("li:has(a)") as HTMLElement;
-        const link = card.querySelector("a");
+        // The card, not the listitem of the chip, which holds a link too now.
+        const card = chip.closest('ul[aria-label="Transakcje"] > li') as HTMLElement;
+        const cardLink = card.querySelector('a[href^="/transactions/"]');
+        const chipLink = chip.querySelector("a");
         const tags = card.querySelector("[data-row-tags-index]") as HTMLElement;
         tags.scrollIntoView({ block: "center", behavior: "instant" });
         const at = (x: number, y: number) => document.elementFromPoint(x, y);
@@ -1958,8 +1963,8 @@ test.describe("on a phone", () => {
           button: [box.top + 1, middle, box.bottom - 1].map((y) =>
             tags.contains(at(box.left + box.width / 2, y)),
           ),
-          chip: at(chipBox.left + chipBox.width / 2, chipBox.top + chipBox.height / 2) === link,
-          beside: at(card.getBoundingClientRect().right - 8, middle) === link,
+          chip: chipLink !== null && chipLink.contains(at(chipBox.left + chipBox.width / 2, chipBox.top + chipBox.height / 2)),
+          beside: at(card.getBoundingClientRect().right - 8, middle) === cardLink,
         };
       });
     expect(presses.height).toBeGreaterThanOrEqual(44);
@@ -1968,9 +1973,35 @@ test.describe("on a phone", () => {
     expect(presses.chip).toBe(true);
     expect(presses.beside).toBe(true);
 
-    await rowChips(page, "Zakupy 4").first().click({ force: true });
-    await expect(page).toHaveURL(/\/transactions\/[0-9a-f-]{36}/);
-    await expect(chips(page)).toHaveText(["wyjazd A", "wyjazd B 2026"]);
+    // A press on the chip filters by its tag and lands at the list, keeping the
+    // search of the list, so the rows are the tagged ones whose description
+    // holds the search.
+    await rowChips(page, "Zakupy 4").first().click();
+    await expect(page).toHaveURL(/tag=[0-9a-f-]{36}#lista$/);
+    const kept = trip!.transactions.filter((description) => description.includes("Zakupy 4"));
+    await expect(page.getByText(`Liczba transakcji: ${kept.length}`)).toBeVisible();
+
+    // Back to the one-row list: a press beside the chip opens the transaction.
+    await page.goBack();
+    await hydrated(page, rowButton(page, "Zakupy 4"));
+    const beside = await rowChips(page, "Zakupy 4")
+      .first()
+      .evaluate((chip) => {
+        const card = chip.closest('ul[aria-label="Transakcje"] > li') as HTMLElement;
+        const tags = card.querySelector("[data-row-tags-index]") as HTMLElement;
+        tags.scrollIntoView({ block: "center", behavior: "instant" });
+        const cardBox = card.getBoundingClientRect();
+        const tagBox = tags.getBoundingClientRect();
+        return [cardBox.right - 8, tagBox.top + tagBox.height / 2];
+      });
+    await page.mouse.click(beside[0], beside[1]);
+    // The details keep the search of the list.
+    await expect(page).toHaveURL(/\/transactions\/[0-9a-f-]{36}(\?|$)/);
+
+    // Back again: the button opens the panel.
+    await page.goBack();
+    await rowButton(page, "Zakupy 4").click();
+    await expect(panel(page)).toBeVisible();
   });
 
   test("the link of a tag and the button that takes it off are 44 px in both directions, apart from the next ones", async ({

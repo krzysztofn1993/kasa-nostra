@@ -8,7 +8,8 @@
 // In the table a link takes `kn-term-neighbour`, above the press areas of the
 // terms next to it; on the cards of a phone the list raises the links above
 // the link that covers the card and grows their press areas into the free
-// room below their text (`transaction-list.tsx`).
+// room around their text, the area drawn below the text of the group so a
+// wrapped name keeps its presses (`transaction-list.tsx`).
 
 import type { ReactNode } from "react";
 import Link from "next/link";

@@ -370,6 +370,201 @@ test('the description still opens the transaction and "Tagi" the panel', async (
   await expect(page.getByRole("dialog", { name: "Tagi transakcji" })).toBeVisible();
 });
 
+const PHONE = { width: 390, height: 844 };
+
+/** The cards of the list, in the order of the list. */
+function cards(page: Page): Locator {
+  return page.locator('ul[aria-label="Transakcje"] > li');
+}
+
+function cardOf(page: Page, description: string): Locator {
+  return cards(page).filter({
+    has: page.getByRole("link", { name: description, exact: true }),
+  });
+}
+
+test.describe("phone with touch", () => {
+  test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+
+  test("a tap on each of the five values filters and lands with the first card in the window", async ({
+    page,
+  }) => {
+    const ids = await fixtureIds();
+    await signIn(page);
+    const taps = [
+      {
+        name: listValueLinkTexts.date("05.03.2026"),
+        href: "/transactions?from=2026-03-05&to=2026-03-05#lista",
+        listed: listed((transaction) => transaction.bookingDate === "2026-03-05"),
+      },
+      {
+        name: listValueLinkTexts.account("Ćwiczebne konto"),
+        href: `/transactions?account=${requireId(ids.accounts, "Ćwiczebne konto")}#lista`,
+        listed: listed((transaction) => transaction.account === "Ćwiczebne konto"),
+      },
+      {
+        name: listValueLinkTexts.category("Kategoria B"),
+        href: `/transactions?category=${requireId(ids.categories, "Kategoria B")}#lista`,
+        listed: listed((transaction) =>
+          transaction.parts.some((part) => part.category.startsWith("Kategoria B")),
+        ),
+      },
+      {
+        name: listValueLinkTexts.category("Podkategoria 2"),
+        href: `/transactions?category=${requireId(ids.subcategories, "Podkategoria 2")}#lista`,
+        listed: listed((transaction) =>
+          transaction.parts.some((part) => part.category === "Kategoria B / Podkategoria 2"),
+        ),
+      },
+      {
+        name: listValueLinkTexts.tag("wyjazd A"),
+        href: `/transactions?tag=${requireId(ids.tags, "wyjazd A")}#lista`,
+        listed: listed((transaction) =>
+          fixtureTags.some((tag) => tag.transactions.includes(transaction.description ?? "")),
+        ),
+      },
+    ];
+    for (const tap of taps) {
+      await page.goto("/transactions");
+      const card = cardOf(page, "Wydatek w euro");
+      await card.scrollIntoViewIfNeeded();
+      await card.getByRole("link", { name: tap.name, exact: true }).tap();
+      await expect(page).toHaveURL(tap.href);
+      await expect(cards(page).first()).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText(`Liczba transakcji: ${tap.listed.length}`)).toBeVisible();
+    }
+  });
+
+  test('a tap on the description, the amount, the word "Konto", the "/" and the empty end of the line opens the transaction', async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.goto("/transactions?q=Wydatek+w+euro");
+    const card = cardOf(page, "Wydatek w euro");
+    await card.scrollIntoViewIfNeeded();
+    const opens = async (tap: () => Promise<void>) => {
+      await tap();
+      // The details keep the search of the list.
+      await expect(page).toHaveURL(/\/transactions\/[0-9a-f-]{36}(\?|$)/);
+      await page.goBack();
+      await card.scrollIntoViewIfNeeded();
+    };
+    // A tap by touch at the middle of a target, because the link that covers
+    // the card stands above the plain text of the card and a tap action on the
+    // text would be refused as intercepted, which is the point of the test.
+    const tapCenter = async (target: Locator) => {
+      const box = await target.boundingBox();
+      expect(box).not.toBeNull();
+      await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    };
+
+    await opens(() =>
+      tapCenter(card.getByRole("link", { name: "Wydatek w euro", exact: true })),
+    );
+    await opens(() => tapCenter(card.getByText(/-42,00/)));
+    await opens(() => tapCenter(card.getByText("Konto", { exact: true })));
+    // The empty end of the line of the account, right of its text.
+    await opens(async () => {
+      const box = await card.locator("dd").first().boundingBox();
+      expect(box).not.toBeNull();
+      await page.touchscreen.tap(box!.x + box!.width - 4, box!.y + box!.height / 2);
+    });
+    // The "/" between the two links of the subcategory.
+    await opens(async () => {
+      const root = await card
+        .getByRole("link", { name: listValueLinkTexts.category("Kategoria B"), exact: true })
+        .boundingBox();
+      expect(root).not.toBeNull();
+      await page.touchscreen.tap(root!.x + root!.width + 3, root!.y + root!.height / 2);
+    });
+  });
+
+  test("the press area of a value grows into the free room only", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/transactions?q=Wydatek+w+euro");
+    const card = cardOf(page, "Wydatek w euro");
+    await card.scrollIntoViewIfNeeded();
+    const areas = await card.evaluate(
+      (cardElement, names) => {
+        const at = (x: number, y: number): Element | null => document.elementFromPoint(x, y);
+        // The height of the area whose presses reach the link, counted from the
+        // middle of its text in steps of a pixel up and down, the middle pixel
+        // in each direction, so the height is the whole area.
+        const height = (link: Element): number => {
+          const box = link.getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          const middle = box.top + box.height / 2;
+          let hits = 0;
+          for (let dy = 0; dy < 40; dy += 1) {
+            if (!link.contains(at(x, middle + dy))) break;
+            hits += 1;
+          }
+          for (let dy = 0; dy < 40; dy += 1) {
+            if (!link.contains(at(x, middle - dy))) break;
+            hits += 1;
+          }
+          return hits;
+        };
+        const link = (name: string): Element | null =>
+          cardElement.querySelector(`a[aria-label="${name}"]`);
+        return {
+          date: height(link(names.date)!),
+          account: height(link(names.account)!),
+          category: height(link(names.category)!),
+          tag: height(link(names.tag)!),
+        };
+      },
+      {
+        date: listValueLinkTexts.date("05.03.2026"),
+        account: listValueLinkTexts.account("Ćwiczebne konto"),
+        category: listValueLinkTexts.category("Kategoria B"),
+        tag: listValueLinkTexts.tag("wyjazd A"),
+      },
+    );
+    expect(areas.date).toBeGreaterThanOrEqual(43);
+    expect(areas.account).toBeGreaterThanOrEqual(32);
+    expect(areas.category).toBeGreaterThanOrEqual(24);
+    expect(areas.tag).toBeGreaterThanOrEqual(29);
+  });
+
+  test("every line of a wrapped name reaches its own link", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/kitchen-sink");
+    const section = page.getByRole("region", {
+      name: "Lista transakcji — długie nazwy wartości",
+      exact: true,
+    });
+    await expect(section).toBeVisible();
+    await section.scrollIntoViewIfNeeded();
+    const misses = await section.evaluate((sectionElement) => {
+      const at = (x: number, y: number): Element | null => document.elementFromPoint(x, y);
+      const missed: string[] = [];
+      for (const link of sectionElement.querySelectorAll('a[aria-label^="Filtruj"]')) {
+        // The section is taller than the window: bring each value into it
+        // before its lines are read.
+        link.scrollIntoView({ block: "center", behavior: "instant" });
+        for (const rect of link.getClientRects()) {
+          const points = [
+            [rect.left + rect.width / 2, rect.top + rect.height / 2],
+            [rect.left + rect.width / 2, rect.top + 1],
+            [rect.left + rect.width / 2, rect.bottom - 1],
+            [rect.left + 1, rect.top + rect.height / 2],
+            [rect.right - 1, rect.top + rect.height / 2],
+          ];
+          for (const [x, y] of points) {
+            const element = at(x, y);
+            if (element === null || !link.contains(element)) {
+              missed.push(link.getAttribute("aria-label") ?? "?");
+            }
+          }
+        }
+      }
+      return missed;
+    });
+    expect(misses).toEqual([]);
+  });
+});
+
 test("the list of many rows sends no more prefetch requests than the list of one row", async ({
   page,
 }) => {
