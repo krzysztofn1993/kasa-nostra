@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { applyCategorySuggestions } from "../src/lib/category-suggestions/apply-write.ts";
+import { listValueLinkTexts } from "../src/i18n/pl";
 import {
   accounts,
   categories,
@@ -379,6 +380,23 @@ for (const [name, viewport] of [
         }),
       ).toBeVisible();
       await expect(suggestions).toHaveScreenshot(`kitchen-sink-suggestions-${name}.png`, {
+        timeout: 20_000,
+      });
+    });
+
+    // The value links of the list with the long names of the kitchen sink,
+    // which wrap at 390 px, apart from the slices of the whole page like the
+    // rules.
+    test("the list values in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const section = page.getByRole("region", {
+        name: "Lista transakcji — długie nazwy wartości",
+        exact: true,
+      });
+      await expect(section).toBeVisible();
+      await expect(section).toHaveScreenshot(`kitchen-sink-list-values-${name}.png`, {
         timeout: 20_000,
       });
     });
@@ -1223,6 +1241,37 @@ test("hover and keyboard focus are visible on the transaction list", async ({ pa
     "transactions-focus.png",
     STATE,
   );
+});
+
+// The value links of a row at rest like their text; the underline comes with
+// hover and keyboard focus, like the description. The account of the row
+// hovered and the subcategory of the row focused from the keyboard.
+test("hover and keyboard focus are visible on the value links of the transaction list", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/transactions?q=Wydatek+w+euro");
+  await settled(page, "Transakcje", "Transakcje");
+  const table = page.getByRole("table");
+  const account = table.getByRole("link", {
+    name: listValueLinkTexts.account("Ćwiczebne konto"),
+    exact: true,
+  });
+  const subcategory = table.getByRole("link", {
+    name: listValueLinkTexts.category("Podkategoria 2"),
+    exact: true,
+  });
+
+  await account.hover();
+  await expect(table).toHaveScreenshot("transactions-value-hover.png", STATE);
+
+  // Focus from the keyboard, so that it is :focus-visible.
+  await page.mouse.move(0, 0);
+  await subcategory.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(subcategory).toBeFocused();
+  await expect(table).toHaveScreenshot("transactions-value-focus.png", STATE);
 });
 
 test("keyboard focus is visible on the sign-in form", async ({ page }) => {

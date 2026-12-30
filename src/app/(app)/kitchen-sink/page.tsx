@@ -246,6 +246,7 @@ import { moveErrorState } from "@/lib/transactions/move-action-state";
 import type { MoveGroup } from "@/lib/transactions/move-impact";
 import type { TransactionListItem, TransactionListSum } from "@/lib/transactions/queries";
 import { LIST_ACCOUNT_IDS, LIST_CATEGORY_IDS } from "./list-samples";
+import { sampleLongValueItems } from "./value-samples";
 import { settingsErrorState } from "@/lib/transactions/settings-action-state";
 import { splitProblemsState } from "@/lib/transactions/split-action-state";
 import { rootFoldKey } from "@/lib/budget/folds";
@@ -4671,6 +4672,23 @@ export default function KitchenSinkPage() {
         </State>
       </Section>
 
+      {/* The value links of the list, with the names that wrap at 390 px; apart
+          from the slices of the whole page like the rules, so a change of them
+          shows in its own baseline. */}
+
+      <Section title="Lista transakcji — długie nazwy wartości">
+        <TransactionList
+          approvalOptions={sampleApprovalOptions}
+          taxLabels={sampleTaxLabels}
+          allTags={sampleAllTags}
+          items={sampleLongValueItems}
+          sums={sumsOf(sampleLongValueItems)}
+          total={sampleLongValueItems.length}
+          page={1}
+          pageCount={1}
+          filters={{}}
+        />
+      </Section>
       {/* Live toasts at the bottom right of the page, the last section so the
           slices above it stay as they were. */}
       <Section title="Powiadomienia">

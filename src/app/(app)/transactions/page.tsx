@@ -27,6 +27,7 @@ import {
   parseTransactionFilters,
   parseTransactionsPage,
   tagsFilter,
+  TRANSACTION_LIST_ID,
   type TransactionFilters,
 } from "@/lib/transactions/filters";
 import { listTaxLabels, listTransactions } from "@/lib/transactions/queries";
@@ -119,15 +120,19 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         currencies={currencies}
         tags={allTags}
       />
-      {/* Shows the empty state itself, so the focus after its last approval stays. */}
-      <TransactionList
-        {...list}
-        filters={filters}
-        requestedPage={requested}
-        approvalOptions={categoryApprovalOptions(categories, labels)}
-        taxLabels={taxLabels}
-        allTags={allTags}
-      />
+      {/* Shows the empty state itself, so the focus after its last approval stays.
+          The wrapper is the anchor of a value click, so the click lands on the
+          list with its bar and not on the top of the page. */}
+      <div id={TRANSACTION_LIST_ID} className="scroll-mt-4">
+        <TransactionList
+          {...list}
+          filters={filters}
+          requestedPage={requested}
+          approvalOptions={categoryApprovalOptions(categories, labels)}
+          taxLabels={taxLabels}
+          allTags={allTags}
+        />
+      </div>
     </div>
   );
 }

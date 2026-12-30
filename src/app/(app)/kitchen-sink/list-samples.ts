@@ -18,6 +18,9 @@ export const LIST_ACCOUNT_IDS: Record<string, AccountId> = {
     "01900000-0000-7000-8000-000000000102",
   ),
   "Ćwiczebne konto": AccountIdSchema.parse("01900000-0000-7000-8000-000000000103"),
+  "Konto oszczędnościowe osoby A z bardzo długą nazwą, która się zawija": AccountIdSchema.parse(
+    "01900000-0000-7000-8000-000000000104",
+  ),
 };
 
 /** One ID per category name, so every row of a category links to the same one. */
@@ -28,4 +31,17 @@ export const LIST_CATEGORY_IDS: Record<string, CategoryId> = {
   "Kategoria C": CategoryIdSchema.parse("01900000-0000-7000-8000-000000000104"),
   "Podkategoria 2": CategoryIdSchema.parse("01900000-0000-7000-8000-000000000105"),
   "Podkategoria 3": CategoryIdSchema.parse("01900000-0000-7000-8000-000000000106"),
+  "Bardzo długa nazwa kategorii, która się zawija w wierszu": CategoryIdSchema.parse(
+    "01900000-0000-7000-8000-000000000107",
+  ),
+  "Bardzo długa podkategoria, która się zawija w wierszu listy": CategoryIdSchema.parse(
+    "01900000-0000-7000-8000-000000000108",
+  ),
 };
+
+/** The long names of the section of the kitchen sink whose values wrap at 390 px. */
+export const LONG_VALUE_NAMES = {
+  account: "Konto oszczędnościowe osoby A z bardzo długą nazwą, która się zawija",
+  root: "Bardzo długa nazwa kategorii, która się zawija w wierszu",
+  subcategory: "Bardzo długa podkategoria, która się zawija w wierszu listy",
+} as const;

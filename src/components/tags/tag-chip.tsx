@@ -46,6 +46,8 @@ export function TagChip({
   href,
   onRemove,
   removeName = tagTexts.remove(tag.name),
+  linkName,
+  linkClassName,
   disabled = false,
 }: {
   tag: { name: string; color: TagColor | null };
@@ -53,6 +55,10 @@ export function TagChip({
   onRemove?: () => void;
   /** The accessible name of the button, when it does not take the tag off a transaction. */
   removeName?: string;
+  /** The accessible name of the link, when it filters the list by the tag; used only with `href`. */
+  linkName?: string;
+  /** Extra classes of the link, e.g. the press area of a card; used only with `href`. */
+  linkClassName?: string;
   /** Holds the button of `onRemove` while a write runs. */
   disabled?: boolean;
 }) {
@@ -74,9 +80,11 @@ export function TagChip({
       ) : (
         <Link
           href={href}
+          aria-label={linkName}
           className={cn(
             nameClassName,
-            "underline-offset-4 hover:underline",
+            "underline-offset-4 hover:underline focus-visible:underline",
+            linkClassName,
             onRemove !== undefined &&
               "relative min-w-11 after:absolute after:inset-x-0 after:-inset-y-1.5 md:min-w-0 md:after:hidden",
           )}

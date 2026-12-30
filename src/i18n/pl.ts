@@ -281,6 +281,18 @@ export const transactionListSumTexts = {
   total: "Razem",
 } as const;
 
+/**
+ * The accessible name of the link of a value of a row of the transaction
+ * list, which filters the list by it: what a click does and the visible text
+ * of the value.
+ */
+export const listValueLinkTexts = {
+  date: (day: string) => `Filtruj po dacie: ${day}`,
+  account: (name: string) => `Filtruj po koncie: ${name}`,
+  category: (name: string) => `Filtruj po kategorii: ${name}`,
+  tag: (name: string) => `Filtruj po tagu: ${name}`,
+} as const;
+
 /** The filter of the transaction list by the label of a part, which a link sets. */
 export const labelFilterName = "Etykieta";
 /** The link that drops the label filter and keeps the others. */
