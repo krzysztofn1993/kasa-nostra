@@ -113,6 +113,8 @@ const CARD_ACCOUNT_CLASS =
   "pointer-events-auto relative after:absolute after:inset-x-0 after:-z-10 after:-top-3 after:-bottom-1";
 const CARD_CATEGORY_CLASS =
   "pointer-events-auto relative after:absolute after:inset-x-0 after:-z-10 after:-inset-y-1";
+// 0.75 (3 px) is deliberate, not a typo: the chip needs a smaller growth than
+// the date link's 12 px, so its area does not reach the value beside it.
 const CARD_TAG_CLASS = "relative z-10 after:absolute after:-inset-0.75 after:-z-10";
 
 /**

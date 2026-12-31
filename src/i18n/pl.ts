@@ -293,6 +293,9 @@ export const listValueLinkTexts = {
   tag: (name: string) => `Filtruj po tagu: ${name}`,
 } as const;
 
+/** The plain text of the category cell of a transaction row split over several categories. */
+export const splitCategoryText = (count: number) => `Podzielona (${count})`;
+
 /**
  * The sentence under the title of the transaction list: what the list shows
  * and that a value of a row can be clicked, on a phone too, where there is no

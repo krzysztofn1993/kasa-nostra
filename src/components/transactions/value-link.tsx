@@ -14,7 +14,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 
-import { listValueLinkTexts } from "@/i18n/pl";
+import { listValueLinkTexts, splitCategoryText } from "@/i18n/pl";
 import { cn } from "@/lib/utils";
 import {
   listValueHref,
@@ -71,12 +71,12 @@ export function ValueLink({
 }
 
 /** One part: "root / subcategory" or the root name; several: "split (N)"; none: a dash. */
-export function categoryLabel(parts: readonly ListPartCategory[]): string {
+function categoryLabel(parts: readonly ListPartCategory[]): string {
   if (parts.length === 0) {
     return "—";
   }
   if (parts.length > 1) {
-    return `Podzielona (${parts.length})`;
+    return splitCategoryText(parts.length);
   }
   const [{ categoryName, parentCategoryName }] = parts;
   return parentCategoryName === null ? categoryName : `${parentCategoryName} / ${categoryName}`;
