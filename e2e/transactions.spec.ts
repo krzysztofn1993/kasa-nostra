@@ -5,6 +5,7 @@ import { classificationState } from "../src/lib/transactions/classification-stat
 import { fixtureAccounts } from "./fixtures/catalog";
 import { password, username } from "./fixtures/test-account";
 import { type FixtureTransaction, fixtureTransactions } from "./fixtures/transactions";
+import { descriptionLinks } from "./transaction-list";
 
 // The data comes from e2e/fixtures/catalog.ts and e2e/fixtures/transactions.ts,
 // written by the global setup. Only correct sign-ins here: the sign-in
@@ -94,7 +95,7 @@ test("the first page lists 50 transactions, newest first, with Polish states and
 
   const firstPage = expectedOrder.slice(0, PAGE_SIZE);
   await expect(bodyRows(page)).toHaveCount(PAGE_SIZE);
-  await expect(bodyRows(page).getByRole("link")).toHaveText(descriptions(firstPage));
+  await expect(descriptionLinks(bodyRows(page))).toHaveText(descriptions(firstPage));
   await expect(bodyRows(page).locator("td:nth-child(2)")).toHaveText(
     firstPage.map((transaction) => shownDate(transaction.bookingDate)),
   );
@@ -145,7 +146,7 @@ test("the first page lists 50 transactions, newest first, with Polish states and
   );
 
   // Two transactions booked on one day keep the order of the source.
-  const sameDay = bodyRows(page).filter({ hasText: "Ten sam dzień" }).getByRole("link");
+  const sameDay = descriptionLinks(bodyRows(page).filter({ hasText: "Ten sam dzień" }));
   await expect(sameDay).toHaveText([
     "Ten sam dzień, później w źródle",
     "Ten sam dzień, wcześniej w źródle",
@@ -164,7 +165,7 @@ test("the next page shows the remaining transactions and the previous one goes b
   const secondPage = expectedOrder.slice(PAGE_SIZE);
   expect(secondPage).toHaveLength(fixtureTransactions.length - PAGE_SIZE);
   await expect(bodyRows(page)).toHaveCount(secondPage.length);
-  await expect(bodyRows(page).getByRole("link")).toHaveText(descriptions(secondPage));
+  await expect(descriptionLinks(bodyRows(page))).toHaveText(descriptions(secondPage));
   await expect(page.getByRole("link", { name: "Następna" })).toHaveCount(0);
 
   // The first page has no page parameter: the canonical address of the list.
@@ -180,7 +181,7 @@ test("a page parameter that is not a page number shows the first page", async ({
 
   await expect(page.getByText("Strona 1 z 2")).toBeVisible();
   await expect(bodyRows(page)).toHaveCount(PAGE_SIZE);
-  await expect(bodyRows(page).first().getByRole("link")).toHaveText(
+  await expect(descriptionLinks(bodyRows(page).first())).toHaveText(
     descriptions(expectedOrder.slice(0, 1)),
   );
 });
@@ -388,7 +389,7 @@ async function show(page: Page): Promise<void> {
 
 async function expectListed(page: Page, expected: FixtureTransaction[]): Promise<void> {
   await expect(page.getByText(`Liczba transakcji: ${expected.length}`)).toBeVisible();
-  await expect(bodyRows(page).getByRole("link")).toHaveText(
+  await expect(descriptionLinks(bodyRows(page))).toHaveText(
     descriptions(expected.slice(0, PAGE_SIZE)),
   );
 }
@@ -533,7 +534,7 @@ test("the expense filter spans two pages and the next page keeps it", async ({ p
   await page.getByRole("link", { name: "Następna" }).click();
   await expect(page).toHaveURL("/transactions?direction=expense&page=2");
   await expect(page.getByText("Strona 2 z 2")).toBeVisible();
-  await expect(bodyRows(page).getByRole("link")).toHaveText(
+  await expect(descriptionLinks(bodyRows(page))).toHaveText(
     descriptions(expected.slice(PAGE_SIZE)),
   );
   await expect(filterForm(page).getByRole("combobox", { name: "Typ" })).toHaveValue("expense");

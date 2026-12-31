@@ -24,6 +24,7 @@ import {
 } from "@/lib/tags/tag-action-state";
 import { tagsFilter, type TransactionFilters } from "@/lib/transactions/filters";
 import type { TransactionListItem } from "@/lib/transactions/queries";
+import { LIST_ACCOUNT_IDS, LIST_CATEGORY_IDS } from "./list-samples";
 
 const tag = (n: number, name: string, color: TagColor): TagSummary => ({
   id: TagIdSchema.parse(`01900000-0000-7000-8000-0000000f10${String(n).padStart(2, "0")}`),
@@ -77,11 +78,19 @@ const row = (
   description,
   amountMinor: -10n * BigInt(n) - 1000n,
   accountName: "bank 1",
+  accountId: LIST_ACCOUNT_IDS["bank 1"],
   currency: "PLN",
   state: "approved",
   version: `17735000000001${String(n).padStart(2, "0")}`,
   quickApproval: null,
-  parts: [{ categoryName: "Podkategoria 1", parentCategoryName: "Kategoria B" }],
+  parts: [
+    {
+      categoryName: "Podkategoria 1",
+      parentCategoryName: "Kategoria B",
+      categoryId: LIST_CATEGORY_IDS["Podkategoria 1"],
+      parentCategoryId: LIST_CATEGORY_IDS["Kategoria B"],
+    },
+  ],
   hasPossibleDuplicate: false,
   categorySuggestion: null,
   reportingScopeOverride: null,
@@ -111,6 +120,7 @@ export const sampleTwoCurrencyItems: TransactionListItem[] = [
   row(6, "Obiad", [tripA], {
     amountMinor: -4200n,
     accountName: "Ćwiczebne konto",
+    accountId: LIST_ACCOUNT_IDS["Ćwiczebne konto"],
     currency: "EUR",
   }),
 ];

@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
 import { expectToast, toast } from "./toast";
+import { descriptionLinks } from "./transaction-list";
 
 // The settings card of a transaction: its person, its reporting scope and its
 // comment, on the fixture "Lokata" (the only saving of March 2026, on the
@@ -140,7 +141,7 @@ test("a person set on a transaction puts it under that person in the filter", as
     await filters.getByRole("button", { name: "Pokaż" }).click();
     await expect(page).toHaveURL(/\/transactions\?person=[0-9a-f-]{36}$/);
     await expect(page.getByText("Liczba transakcji: 1")).toBeVisible();
-    await expect(page.getByRole("table").locator("tbody tr").getByRole("link")).toHaveText([
+    await expect(descriptionLinks(page.getByRole("table").locator("tbody tr"))).toHaveText([
       DESCRIPTION,
     ]);
 
@@ -184,7 +185,7 @@ test("a comment is found by the search, and the history records only that it was
 
     await page.goto("/transactions?q=zolwiu");
     await expect(page.getByText("Liczba transakcji: 1")).toBeVisible();
-    await expect(page.getByRole("table").locator("tbody tr").getByRole("link")).toHaveText([
+    await expect(descriptionLinks(page.getByRole("table").locator("tbody tr"))).toHaveText([
       DESCRIPTION,
     ]);
 

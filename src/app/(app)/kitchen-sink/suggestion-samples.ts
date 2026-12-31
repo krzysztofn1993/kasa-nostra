@@ -16,6 +16,7 @@ import {
 import type { TransactionDetails, TransactionListItem } from "@/lib/transactions/queries";
 
 import { sampleBareTransactionDetails } from "./transaction-details-samples";
+import { LIST_ACCOUNT_IDS } from "./list-samples";
 
 const suggestionId = (n: number) =>
   CategorySuggestionIdSchema.parse(`01900000-0000-7000-8000-0000000f10${String(n).padStart(2, "0")}`);
@@ -160,6 +161,7 @@ export const sampleSuggestionItems: TransactionListItem[] = [
     description: "Sklep 1 zakupy",
     amountMinor: -4590n,
     accountName: "bank 1",
+    accountId: LIST_ACCOUNT_IDS["bank 1"],
     currency: "PLN",
     state: "unclassified",
     parts: [],
@@ -185,6 +187,7 @@ export const sampleSuggestionItems: TransactionListItem[] = [
     description: "Sklep 1 i zakupy w jednym",
     amountMinor: -1250n,
     accountName: "bank 1",
+    accountId: LIST_ACCOUNT_IDS["bank 1"],
     currency: "PLN",
     state: "unclassified",
     parts: [],

@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
 import { applyCategorySuggestions } from "../src/lib/category-suggestions/apply-write.ts";
+import { listValueLinkTexts } from "../src/i18n/pl";
 import {
   accounts,
   categories,
@@ -21,6 +22,7 @@ import type { TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 import { closeToasts } from "./toast";
+import { descriptionLinks } from "./transaction-list";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data; the states of the chat, of
@@ -378,6 +380,23 @@ for (const [name, viewport] of [
         }),
       ).toBeVisible();
       await expect(suggestions).toHaveScreenshot(`kitchen-sink-suggestions-${name}.png`, {
+        timeout: 20_000,
+      });
+    });
+
+    // The value links of the list with the long names of the kitchen sink,
+    // which wrap at 390 px, apart from the slices of the whole page like the
+    // rules.
+    test("the list values in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const section = page.getByRole("region", {
+        name: "Lista transakcji — długie nazwy wartości",
+        exact: true,
+      });
+      await expect(section).toBeVisible();
+      await expect(section).toHaveScreenshot(`kitchen-sink-list-values-${name}.png`, {
         timeout: 20_000,
       });
     });
@@ -1209,7 +1228,7 @@ test("hover and keyboard focus are visible on the transaction list", async ({ pa
   await settled(page, "Transakcje", "Transakcje");
   const table = page.getByRole("table");
 
-  await table.getByRole("link").first().hover();
+  await descriptionLinks(table).first().hover();
   await expect(table).toHaveScreenshot("transactions-hover.png", STATE);
 
   // Focus from the keyboard, so that it is :focus-visible.
@@ -1222,6 +1241,59 @@ test("hover and keyboard focus are visible on the transaction list", async ({ pa
     "transactions-focus.png",
     STATE,
   );
+});
+
+// The value links of a row at rest like their text; the underline comes with
+// hover and keyboard focus, like the description. The account of the row
+// hovered and the subcategory of the row focused from the keyboard.
+test("hover and keyboard focus are visible on the value links of the transaction list", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/transactions?q=Wydatek+w+euro");
+  await settled(page, "Transakcje", "Transakcje");
+  const table = page.getByRole("table");
+  const account = table.getByRole("link", {
+    name: listValueLinkTexts.account("Ćwiczebne konto"),
+    exact: true,
+  });
+  const subcategory = table.getByRole("link", {
+    name: listValueLinkTexts.category("Podkategoria 2"),
+    exact: true,
+  });
+
+  await account.hover();
+  await expect(table).toHaveScreenshot("transactions-value-hover.png", STATE);
+
+  // Focus from the keyboard, so that it is :focus-visible.
+  await page.mouse.move(0, 0);
+  await subcategory.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(subcategory).toBeFocused();
+  await expect(table).toHaveScreenshot("transactions-value-focus.png", STATE);
+});
+
+// The account of a card focused from the keyboard at 390 px, where the card is
+// a link and the value stands in a group above it.
+test("keyboard focus is visible on the account of a card at 390 px", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await signIn(page);
+  await page.goto("/transactions?q=Wydatek+w+euro");
+  await settled(page, "Transakcje", "Transakcje");
+  const card = page.locator('ul[aria-label="Transakcje"] > li').first();
+  const account = card.getByRole("link", {
+    name: listValueLinkTexts.account("Ćwiczebne konto"),
+    exact: true,
+  });
+
+  // Focus from the keyboard, so that it is :focus-visible.
+  await page.mouse.move(0, 0);
+  await account.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(account).toBeFocused();
+  await expect(card).toHaveScreenshot("transactions-value-focus-phone.png", STATE);
 });
 
 test("keyboard focus is visible on the sign-in form", async ({ page }) => {

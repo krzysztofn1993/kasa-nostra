@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
+import { descriptionLinks } from "./transaction-list";
 
 // The data comes from e2e/fixtures/catalog.ts and e2e/fixtures/transactions.ts,
 // written by the global setup; the fixtures are booked in 2026-01…2026-04.
@@ -276,7 +277,7 @@ test("the warning of inflows in expense categories lists them for the whole year
     "/transactions?from=2026-01-01&to=2026-12-31&currency=PLN&scope=all&attention=income-in-expense",
   );
   await expect(page.getByText("Liczba transakcji: 1")).toBeVisible();
-  await expect(page.getByRole("table").locator("tbody tr").getByRole("link")).toHaveText([
+  await expect(descriptionLinks(page.getByRole("table").locator("tbody tr"))).toHaveText([
     "Zwrot za zakupy",
   ]);
 });

@@ -281,6 +281,29 @@ export const transactionListSumTexts = {
   total: "Razem",
 } as const;
 
+/**
+ * The accessible name of the link of a value of a row of the transaction
+ * list, which filters the list by it: what a click does and the visible text
+ * of the value.
+ */
+export const listValueLinkTexts = {
+  date: (day: string) => `Filtruj po dacie: ${day}`,
+  account: (name: string) => `Filtruj po koncie: ${name}`,
+  category: (name: string) => `Filtruj po kategorii: ${name}`,
+  tag: (name: string) => `Filtruj po tagu: ${name}`,
+} as const;
+
+/** The plain text of the category cell of a transaction row split over several categories. */
+export const splitCategoryText = (count: number) => `Podzielona (${count})`;
+
+/**
+ * The sentence under the title of the transaction list: what the list shows
+ * and that a value of a row can be clicked, on a phone too, where there is no
+ * hover.
+ */
+export const transactionListIntro =
+  "Operacje od najnowszej; zawęź je filtrami albo kliknij w wierszu datę, konto, kategorię lub tag.";
+
 /** The filter of the transaction list by the label of a part, which a link sets. */
 export const labelFilterName = "Etykieta";
 /** The link that drops the label filter and keeps the others. */

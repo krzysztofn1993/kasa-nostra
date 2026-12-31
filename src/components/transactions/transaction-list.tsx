@@ -12,8 +12,14 @@
 // panel of its tags, and its tags as chips (`src/components/tags/row-tags.tsx`,
 // which also moves the focus after the panel). Under the rows stand the number
 // of the listed transactions and their sums in each currency, of every page.
-// Takes the data as props and reads nothing, so the kitchen sink can show it
-// with made-up rows.
+// The date, the account, the category and the tags of a row are links that
+// filter the list by that value at once and land on the list at its anchor
+// (`value-link.tsx`); the description still opens the transaction and "Tagi"
+// the panel. On a card of a phone the same links filter: the values of one
+// line stand in an inline group above the link that covers the card, whose
+// grown area lies below the text of the group, so every other place of the
+// card still opens the transaction. Takes the data as props and reads nothing,
+// so the kitchen sink can show it with made-up rows.
 
 import { ChevronLeft, ChevronRight, Inbox, SearchX } from "lucide-react";
 import Link from "next/link";
@@ -29,6 +35,7 @@ import { Card } from "@/components/ui/card";
 import { Term } from "@/components/ui/term";
 import {
   classificationStateColumnName,
+  listValueLinkTexts,
   quickApprovalTexts,
   tagTexts,
   transactionListSumTexts,
@@ -52,6 +59,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  listValueHref,
   transactionDetailsHref,
   type TransactionFilters,
   transactionsHref,
@@ -62,7 +70,6 @@ import type { SuggestionActionState } from "@/lib/category-suggestions/suggestio
 import type { TransactionId } from "@/lib/ids";
 import type { TagSummary } from "@/lib/tags/queries";
 import type {
-  PartCategory,
   TransactionList as TransactionPage,
   TransactionListItem,
   TransactionListSum,
@@ -88,18 +95,27 @@ import {
   QuickSuggestionApproval,
 } from "./quick-approval";
 import { TransactionFiltersSkeleton } from "./transaction-filters";
+import { CategoryLinks, ValueLink } from "./value-link";
 
-/** One part: "root / subcategory" or the root name; several: "split (N)"; none: a dash. */
-function categoryLabel(parts: readonly PartCategory[]): string {
-  if (parts.length === 0) {
-    return "—";
-  }
-  if (parts.length > 1) {
-    return `Podzielona (${parts.length})`;
-  }
-  const [{ categoryName, parentCategoryName }] = parts;
-  return parentCategoryName === null ? categoryName : `${parentCategoryName} / ${categoryName}`;
-}
+/**
+ * The press of a card: the link that covers the card opens the transaction,
+ * and the values of one line stand in an inline group above it that takes no
+ * press itself, each link taking its own. The grown area of a link lies below
+ * the text of its group, in the free room around its text, so a wrapped name
+ * keeps its presses and a press beside a value opens the transaction; only a
+ * chip grows sideways. The height of each area is measured in
+ * `e2e/list-value-links.spec.ts`.
+ */
+const CARD_GROUP_CLASS = "pointer-events-none relative z-10";
+const CARD_DATE_CLASS =
+  "pointer-events-auto relative after:absolute after:inset-x-0 after:-z-10 after:-inset-y-3";
+const CARD_ACCOUNT_CLASS =
+  "pointer-events-auto relative after:absolute after:inset-x-0 after:-z-10 after:-top-3 after:-bottom-1";
+const CARD_CATEGORY_CLASS =
+  "pointer-events-auto relative after:absolute after:inset-x-0 after:-z-10 after:-inset-y-1";
+// 0.75 (3 px) is deliberate, not a typo: the chip needs a smaller growth than
+// the date link's 12 px, so its area does not reach the value beside it.
+const CARD_TAG_CLASS = "relative z-10 after:absolute after:-inset-0.75 after:-z-10";
 
 /**
  * How a checkbox and a quick approval name their transaction: the description
@@ -159,6 +175,7 @@ function DescriptionLink({
 }) {
   return (
     <Link
+      data-slot="transaction-description"
       href={transactionDetailsHref(item.id, position.filters, position.page)}
       className={cn(
         "kn-label font-medium text-foreground underline-offset-4 hover:text-primary hover:underline",
@@ -176,19 +193,28 @@ function DescriptionLink({
 /**
  * "Tagi" of a row and its tags, all of them, wrapped next to the button. The
  * margins let the button keep its touch height in a line hardly higher than
- * the chips. The chips are no links and the line lies under the link that
- * covers a card, so there a press on them opens the transaction; only the
- * button is raised above that link, or above the press areas of the terms in
- * a table (`buttonClassName`).
+ * the chips. With `filters` the chips are links that filter the list by their
+ * tag; on a card of a phone `linkClassName` raises the chip above the link
+ * that covers the card and grows its press into the free room around it, a
+ * press beside the chip still opens the transaction; without it the chips are
+ * plain. In a table `linkClassName` raises the chip links above the press
+ * areas of the terms of the row. Only the button is raised above the link
+ * that covers a card (`buttonClassName`).
  */
 function RowTags({
   item,
   index,
   buttonClassName,
+  filters,
+  linkClassName,
 }: {
   item: TransactionListItem;
   index: number;
   buttonClassName: string;
+  /** The filters of the list, which make the chips links; without them they are plain. */
+  filters?: TransactionFilters;
+  /** Extra classes of the chip links, e.g. the press area of a card. */
+  linkClassName?: string;
 }) {
   return (
     <div className="flex items-start gap-1">
@@ -212,7 +238,12 @@ function RowTags({
         >
           {item.tags.map((tag) => (
             <li key={tag.id} className="flex max-w-full min-w-0">
-              <TagChip tag={tag} />
+              <TagChip
+                tag={tag}
+                href={filters === undefined ? undefined : listValueHref(filters, { kind: "tag", id: tag.id })}
+                linkName={listValueLinkTexts.tag(tag.name)}
+                linkClassName={linkClassName}
+              />
             </li>
           ))}
         </ul>
@@ -331,7 +362,16 @@ function TransactionTable({
               <SelectTransaction id={item.id} name={selectionName(item)} />
             </TableCell>
             <TableCell className="text-right">
-              <DateText value={item.bookingDate} />
+              {/* The value links take `kn-term-neighbour`, like the description, above the
+                  press areas of the terms of the row. */}
+              <ValueLink
+                filters={position.filters}
+                value={{ kind: "date", date: item.bookingDate }}
+                name={formatDate(item.bookingDate)}
+                className="kn-term-neighbour"
+              >
+                <DateText value={item.bookingDate} />
+              </ValueLink>
             </TableCell>
             <TableCell className="min-w-48">
               <div className="flex flex-col items-start gap-1.5">
@@ -339,14 +379,33 @@ function TransactionTable({
                   <DescriptionLink item={item} position={position} />
                   {item.hasComment && <CommentMark />}
                 </span>
-                <RowTags item={item} index={index} buttonClassName="kn-term-neighbour" />
+                <RowTags
+                  item={item}
+                  index={index}
+                  buttonClassName="kn-term-neighbour"
+                  filters={position.filters}
+                  linkClassName="kn-term-neighbour"
+                />
                 <Marks item={item} />
               </div>
             </TableCell>
-            <TableCell className="text-muted-foreground">{item.accountName}</TableCell>
+            <TableCell className="text-muted-foreground">
+              <ValueLink
+                filters={position.filters}
+                value={{ kind: "account", id: item.accountId }}
+                name={item.accountName}
+                className="kn-term-neighbour"
+              >
+                {item.accountName}
+              </ValueLink>
+            </TableCell>
             <TableCell>
               <div className="flex flex-col items-start gap-2">
-                {categoryLabel(item.parts)}
+                <CategoryLinks
+                  filters={position.filters}
+                  parts={item.parts}
+                  className="kn-term-neighbour"
+                />
                 <RowQuickApproval item={item} index={index} errors={errors} />
               </div>
             </TableCell>
@@ -384,7 +443,16 @@ function TransactionCards({
                 name={selectionName(item)}
                 className="relative z-10 -my-3 -ml-3 flex size-11 shrink-0 items-center justify-center"
               />
-              <DateText value={item.bookingDate} className="text-sm text-muted-foreground" />
+              <span className={CARD_GROUP_CLASS}>
+                <ValueLink
+                  filters={position.filters}
+                  value={{ kind: "date", date: item.bookingDate }}
+                  name={formatDate(item.bookingDate)}
+                  className={CARD_DATE_CLASS}
+                >
+                  <DateText value={item.bookingDate} className="text-sm text-muted-foreground" />
+                </ValueLink>
+              </span>
             </span>
             <Amount amountMinor={item.amountMinor} currency={item.currency} />
           </div>
@@ -392,12 +460,37 @@ function TransactionCards({
             <DescriptionLink item={item} position={position} stretched />
             {item.hasComment && <CommentMark />}
           </span>
-          <RowTags item={item} index={index} buttonClassName="relative z-10" />
+          <RowTags
+            item={item}
+            index={index}
+            buttonClassName="relative z-10"
+            filters={position.filters}
+            linkClassName={CARD_TAG_CLASS}
+          />
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Konto</dt>
-            <dd className="kn-label">{item.accountName}</dd>
+            <dd className="kn-label">
+              <span className={CARD_GROUP_CLASS}>
+                <ValueLink
+                  filters={position.filters}
+                  value={{ kind: "account", id: item.accountId }}
+                  name={item.accountName}
+                  className={CARD_ACCOUNT_CLASS}
+                >
+                  {item.accountName}
+                </ValueLink>
+              </span>
+            </dd>
             <dt className="text-muted-foreground">Kategoria</dt>
-            <dd className="kn-label">{categoryLabel(item.parts)}</dd>
+            <dd className="kn-label">
+              <span className={CARD_GROUP_CLASS}>
+                <CategoryLinks
+                  filters={position.filters}
+                  parts={item.parts}
+                  className={CARD_CATEGORY_CLASS}
+                />
+              </span>
+            </dd>
             <dt className="text-muted-foreground">
               <Term term="classificationStateColumn">{classificationStateColumnName}</Term>
             </dt>

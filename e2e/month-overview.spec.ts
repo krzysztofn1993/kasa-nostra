@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { password, username } from "./fixtures/test-account";
+import { descriptionLinks } from "./transaction-list";
 
 // The data comes from e2e/fixtures/catalog.ts, e2e/fixtures/transactions.ts
 // and e2e/fixtures/balances.ts, written by the global setup. The expected
@@ -453,7 +454,7 @@ for (const { item, link, filter, rows } of ATTENTION_LINKS) {
     );
     await expect(page.getByRole("heading", { level: 1, name: "Transakcje" })).toBeVisible();
     await expect(page.getByText(`Liczba transakcji: ${rows.length}`)).toBeVisible();
-    await expect(page.getByRole("table").locator("tbody tr").getByRole("link")).toHaveText([
+    await expect(descriptionLinks(page.getByRole("table").locator("tbody tr"))).toHaveText([
       ...rows,
     ]);
   });
@@ -561,7 +562,7 @@ test("a computed balance warns of possible duplicates in its period and lists th
     /^.*\/transactions\?from=2026-03-01&to=2026-03-31&account=[0-9a-f-]+&duplicates=only$/,
   );
   await expect(page.getByText("Liczba transakcji: 2")).toBeVisible();
-  await expect(page.getByRole("table").locator("tbody tr").getByRole("link")).toHaveText([
+  await expect(descriptionLinks(page.getByRole("table").locator("tbody tr"))).toHaveText([
     "Duplikat z banku",
     "Duplikat z arkusza",
   ]);

@@ -260,3 +260,53 @@ export function transactionDetailsHref(
   const query = transactionsQuery(filters, page);
   return query === "" ? `/transactions/${id}` : `/transactions/${id}?${query}`;
 }
+
+/**
+ * A value of a row that a click filters the list by: a day, an account, a
+ * category (a root or a subcategory) or a tag. The IDs come from the row, the
+ * day from its date.
+ */
+export type ListValue =
+  | { kind: "date"; date: string }
+  | { kind: "account"; id: AccountId }
+  | { kind: "category"; id: CategoryId }
+  | { kind: "tag"; id: TagId };
+
+/** The anchor of the list, so a click lands at its top edge and not at the top of the page. */
+export const TRANSACTION_LIST_ID = "lista";
+
+/**
+ * The filters after a click on a value: the date sets both bounds to that day,
+ * the account sets `account`, the category sets `category` and drops `label`
+ * (a category always means the whole category), the tag replaces the chosen
+ * tags with that one. Every other filter is kept.
+ */
+export function filtersWithValue(
+  filters: TransactionFilters,
+  value: ListValue,
+): TransactionFilters {
+  switch (value.kind) {
+    case "date":
+      return { ...filters, from: value.date, to: value.date };
+    case "account":
+      return { ...filters, account: value.id };
+    case "category": {
+      const next: TransactionFilters = { ...filters, category: value.id };
+      delete next.label;
+      return next;
+    }
+    case "tag":
+      return { ...filters, tags: tagsFilter([value.id]) };
+  }
+}
+
+/**
+ * The address of the list after a click on a value: the filters of
+ * `filtersWithValue`, on page 1, ending at the anchor of the list. Never holds
+ * `page`, so the canonical address of the list is unchanged.
+ */
+export function listValueHref(filters: TransactionFilters, value: ListValue): string {
+  const query = transactionsQuery(filtersWithValue(filters, value), 1);
+  const anchor = `#${TRANSACTION_LIST_ID}`;
+  return query === "" ? `/transactions${anchor}` : `/transactions?${query}${anchor}`;
+}

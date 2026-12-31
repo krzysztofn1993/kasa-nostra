@@ -11,6 +11,7 @@ import {
   TransactionListSkeleton,
 } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
+import { transactionListIntro } from "@/i18n/pl";
 import { verifySession } from "@/lib/auth/dal";
 import { categoryApprovalOptions } from "@/lib/catalog/category-options";
 import {
@@ -27,6 +28,7 @@ import {
   parseTransactionFilters,
   parseTransactionsPage,
   tagsFilter,
+  TRANSACTION_LIST_ID,
   type TransactionFilters,
 } from "@/lib/transactions/filters";
 import { listTaxLabels, listTransactions } from "@/lib/transactions/queries";
@@ -40,7 +42,7 @@ export default function TransactionsPage({ searchParams }: PageProps<"/transacti
     <>
       <PageHeader
         title="Transakcje"
-        description="Operacje od najnowszej; zawęź je filtrami."
+        description={transactionListIntro}
         actions={
           <Button asChild>
             <Link href="/transactions/new">
@@ -119,15 +121,19 @@ async function Transactions({ searchParams }: { searchParams: SearchParams }) {
         currencies={currencies}
         tags={allTags}
       />
-      {/* Shows the empty state itself, so the focus after its last approval stays. */}
-      <TransactionList
-        {...list}
-        filters={filters}
-        requestedPage={requested}
-        approvalOptions={categoryApprovalOptions(categories, labels)}
-        taxLabels={taxLabels}
-        allTags={allTags}
-      />
+      {/* Shows the empty state itself, so the focus after its last approval stays.
+          The wrapper is the anchor of a value click, so the click lands on the
+          list with its bar and not on the top of the page. */}
+      <div id={TRANSACTION_LIST_ID} className="scroll-mt-4">
+        <TransactionList
+          {...list}
+          filters={filters}
+          requestedPage={requested}
+          approvalOptions={categoryApprovalOptions(categories, labels)}
+          taxLabels={taxLabels}
+          allTags={allTags}
+        />
+      </div>
     </div>
   );
 }
