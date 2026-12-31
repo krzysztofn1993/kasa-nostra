@@ -4,7 +4,14 @@ import { eq, like, notInArray } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 
-import { accounts, tags, transactions, transactionTags } from "../src/lib/db/schema.ts";
+import {
+  accounts,
+  categories,
+  tags,
+  transactionParts,
+  transactions,
+  transactionTags,
+} from "../src/lib/db/schema.ts";
 import { insertTag } from "../src/lib/db/test-rows.ts";
 import { type TagId, TagIdSchema } from "../src/lib/ids.ts";
 import type { TagColor } from "../src/lib/tags/colors.ts";
@@ -23,20 +30,22 @@ import { closeToasts, expectRedirectToast, expectToast } from "./toast";
 // is tested on "Ten sam dzień" with a new tag, and on the test's own
 // transactions. The filter by tags and the sums of the list are tested on the
 // fixtures. The page "Tagi" shows the fixtures too, but renames, recolours and
-// deletes only a tag the test wrote. Each test takes away the tags it puts on
-// or makes, in a `finally` and straight in the database, so the other files
-// and the screenshots see the fixtures only; the
-// history entries stay, recorded today, outside the months the other files
-// open. Only correct sign-ins here: the sign-in throttle is shared by the
-// server. A page left by a link stays in the document, hidden, so the locators
-// take the visible one.
+// deletes only a tag the test wrote. Its tab "Rozkład" (the expenses of the
+// tags by category, as a table and a ring chart with one zoom) is tested on
+// the fixtures, and every kind of its rows and slices on transactions the test
+// writes in another month no other file opens. Each test takes away the tags
+// it puts on or makes, in a `finally` and straight in the database, so the
+// other files and the screenshots see the fixtures only; the history entries
+// stay, recorded today, outside the months the other files open. Only correct
+// sign-ins here: the sign-in throttle is shared by the server. A page left by
+// a link stays in the document, hidden, so the locators take the visible one.
 
 const DESCRIPTION = "Zakupy 7";
 
 // Polish amounts separate the currency with a no-break space.
 const NBSP = "\u00a0";
 
-/** The transactions a test writes itself, all in September 2023. */
+/** The transactions a test writes itself, in September 2023, and for the spread in November. */
 const OWN = "Tagi z wiersza e2e";
 const OWN_LIST = `/transactions?${new URLSearchParams({ q: OWN })}`;
 
@@ -409,6 +418,197 @@ function nameField(page: Page): Locator {
 
 function colorRadio(page: Page, name: string): Locator {
   return tagForm(page, "Kolor tagu").getByRole("radio", { name, exact: true });
+}
+
+/** The links to the two tabs of the page "Tagi". */
+function views(page: Page): Locator {
+  return page.getByRole("navigation", { name: "Widok tagów" });
+}
+
+/** The tab "Rozkład": the chosen slice and what is below it. */
+function spread(page: Page): Locator {
+  return page.getByRole("region", { name: "Rozkład wydatków po tagach" });
+}
+
+/** The heading of the chosen slice. */
+function slice(page: Page, name: string): Locator {
+  return spread(page).getByRole("heading", { level: 3, name, exact: true });
+}
+
+/** The rows below the chosen slice: of the table, or the cards of a phone. */
+function spreadRows(page: Page): Locator {
+  return spread(page).locator("tbody tr, li").filter({ visible: true });
+}
+
+function zoomButton(page: Page, name: string): Locator {
+  return spread(page).getByRole("button", { name: `Powiększ: ${name}`, exact: true });
+}
+
+/** The amount of the chosen slice called `name`: "Wydatki", "Wpływy" or "Razem". */
+function sliceAmount(page: Page, name: string): Locator {
+  return spread(page)
+    .locator("[data-slot=card]")
+    .filter({ has: page.getByRole("heading", { level: 3 }) })
+    .locator("dl > div")
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .locator("dd");
+}
+
+/** The slices of the shown drawing of the chart: the other one, for another width, is hidden. */
+function chartSlices(page: Page): Locator {
+  return spread(page).locator("[data-slice]").filter({ visible: true });
+}
+
+/** The slice at the end of a path of names, from the tag down. */
+async function chartSlice(page: Page, ...names: string[]): Promise<Locator> {
+  const keys = new Map([
+    ["Bezpośrednio w kategorii", "direct"],
+    ["Bez kategorii", "uncategorized"],
+  ]);
+  await onDatabase(async (db) => {
+    const named = [
+      ...(await db.select({ id: categories.id, name: categories.name }).from(categories)),
+      ...(await db.select({ id: tags.id, name: tags.name }).from(tags)),
+    ];
+    named.forEach(({ id, name }) => keys.set(name, id));
+  });
+  const path = names.map((name) => keys.get(name) ?? `label:${name.toLowerCase()}`).join("/");
+  return spread(page).locator(`[data-slice="${path}"]`).filter({ visible: true });
+}
+
+/**
+ * A point of the window inside a slice, which is scrolled into view. A slice is
+ * bent, so the middle of its box can lie outside it.
+ */
+async function pointIn(target: Locator): Promise<{ x: number; y: number }> {
+  await hydrated(target.page(), target);
+  return target.evaluate((element) => {
+    const path = element as SVGPathElement;
+    path.ownerSVGElement!.scrollIntoView({ block: "center" });
+    const toWindow = path.getScreenCTM()!;
+    const box = path.getBBox();
+    const steps = 60;
+    const inside: { x: number; y: number }[] = [];
+    for (let column = 1; column < steps; column++) {
+      for (let row = 1; row < steps; row++) {
+        const point = new DOMPoint(
+          box.x + (box.width * column) / steps,
+          box.y + (box.height * row) / steps,
+        );
+        if (path.isPointInFill(point)) {
+          const { x, y } = point.matrixTransform(toWindow);
+          if (document.elementFromPoint(x, y) === path) {
+            inside.push({ x, y });
+          }
+        }
+      }
+    }
+    if (inside.length === 0) {
+      throw new Error("No point of the slice can be pressed");
+    }
+    return inside[Math.floor(inside.length / 2)];
+  });
+}
+
+async function pointAt(page: Page, target: Locator): Promise<void> {
+  const { x, y } = await pointIn(target);
+  await page.mouse.move(x, y);
+}
+
+/** Clicks inside a slice, and then points at nothing. */
+async function clickSlice(page: Page, target: Locator): Promise<void> {
+  const { x, y } = await pointIn(target);
+  await page.mouse.click(x, y);
+  await page.mouse.move(0, 0);
+}
+
+/** The text in the middle of the chart. */
+function chartMiddle(page: Page): Locator {
+  return spread(page).locator("[data-slot=sunburst-middle]").filter({ visible: true });
+}
+
+/** Clicks in the middle of the chart, on its text, and then points at nothing. */
+async function clickMiddle(page: Page): Promise<void> {
+  await chartMiddle(page).scrollIntoViewIfNeeded();
+  const box = (await chartMiddle(page).boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.move(0, 0);
+}
+
+/** The month of the transactions of `insertOwnSpread`, which no other file opens. */
+const SPREAD_MONTH = { from: "2023-11-01", to: "2023-11-30" };
+
+type OwnSpreadRow = { amountMinor: bigint; parts: [string, bigint, string?][] };
+
+/** Five expenses over every kind of row, and an inflow. */
+const EVERY_KIND_OF_ROW: OwnSpreadRow[] = [
+  // A split with a positive part: "Podkategoria 1" ends below zero.
+  { amountMinor: -9000n, parts: [["Podkategoria 2", -12000n], ["Podkategoria 1", 3000n]] },
+  // Booked on the root that has subcategories.
+  { amountMinor: -2000n, parts: [["Kategoria B", -2000n]] },
+  { amountMinor: -5000n, parts: [["Kategoria A", -4000n, "Etykieta 1"], ["Kategoria A", -1000n, "Bez etykiety"]] },
+  { amountMinor: -700n, parts: [] },
+  // The parts miss 1,50.
+  { amountMinor: -1150n, parts: [["Podkategoria 2", -1000n]] },
+  { amountMinor: 8000n, parts: [] },
+];
+
+/** One expense whose positive part takes the whole of "Kategoria B" below zero. */
+const CATEGORY_BELOW_ZERO: OwnSpreadRow[] = [
+  { amountMinor: -5000n, parts: [["Kategoria A", -8000n, "Etykieta 1"], ["Podkategoria 1", 3000n]] },
+];
+
+/**
+ * Writes the transactions of `rows` in November 2023: the expenses with the
+ * tag `spent`, and the inflows with the tag `received` alone.
+ */
+async function insertOwnSpread(
+  spent: string,
+  received: string,
+  rows: readonly OwnSpreadRow[] = EVERY_KIND_OF_ROW,
+): Promise<void> {
+  await onDatabase(async (db) => {
+    const [account] = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(eq(accounts.name, "bank 1"));
+    const categoryIds = new Map(
+      (await db.select({ id: categories.id, name: categories.name }).from(categories)).map(
+        ({ id, name }) => [name, id],
+      ),
+    );
+    const spentId = await insertTag(db, spent, "tag_5");
+    const receivedId = await insertTag(db, received, "tag_6");
+    for (const [index, { amountMinor, parts }] of rows.entries()) {
+      const [transaction] = await db
+        .insert(transactions)
+        .values({
+          accountId: account.id,
+          bookingDate: `2023-11-${10 + index}`,
+          amountMinor,
+          description: `${OWN} rozkład ${index + 1}`,
+          origin: "manual",
+        })
+        .returning({ id: transactions.id });
+      await db.insert(transactionTags).values({
+        transactionId: transaction.id,
+        tagId: amountMinor < 0n ? spentId : receivedId,
+      });
+      for (const [category, partAmountMinor, label] of parts) {
+        const categoryId = categoryIds.get(category);
+        if (categoryId === undefined) {
+          throw new Error(`No fixture category "${category}"`);
+        }
+        await db.insert(transactionParts).values({
+          transactionId: transaction.id,
+          categoryId,
+          amountMinor: partAmountMinor,
+          label,
+          approved: false,
+        });
+      }
+    }
+  });
 }
 
 for (const [name, viewport] of [
@@ -1044,6 +1244,356 @@ for (const [name, viewport] of [
       await expect(shownDescriptions(page)).toHaveText(["Wydatek w euro", "Zakupy 4", "Zakupy 3"]);
     });
 
+    test("the two tabs of the page switch by links, and the spread shows what each tag spent", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto("/tags");
+      const list = views(page).getByRole("link", { name: "Lista", exact: true });
+      const chart = views(page).getByRole("link", { name: "Rozkład", exact: true });
+      await expect(list).toHaveAttribute("aria-current", "page");
+      await expect(chart).not.toHaveAttribute("aria-current");
+      await expect(spread(page)).toHaveCount(0);
+
+      await chart.click();
+      await expect(page).toHaveURL("/tags?view=spread");
+      await expect(chart).toHaveAttribute("aria-current", "page");
+      await expect(list).not.toHaveAttribute("aria-current");
+      await expect(slice(page, "Wszystkie tagi")).toBeVisible();
+      // "Zakupy 4" has both tags, so it is once in the total and twice in the tags.
+      await expect(sliceAmount(page, "Wydatki")).toHaveText("20,70 zł");
+      await expect(
+        spread(page).getByText(
+          "Tagi razem dają 31,10 zł, a wydano 20,70 zł, bo transakcja z kilkoma tagami liczy się w każdym z nich.",
+        ),
+      ).toBeVisible();
+      // "remont" has no transaction, so it has no row.
+      await expect(spreadRows(page)).toHaveText([
+        /^wyjazd A.*20,70\szł.*66,56%.*0,00\szł.*-20,70\szł.*Pokaż transakcje$/,
+        /^wyjazd B 2026.*10,40\szł.*33,44%.*0,00\szł.*-10,40\szł.*Pokaż transakcje$/,
+      ]);
+      // Nothing is wider than the page.
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+
+      await list.click();
+      await expect(page).toHaveURL("/tags");
+      await expect(tagRows(page)).toHaveCount(fixtureTags.length);
+    });
+
+    test("the keyboard zooms into a tag and a category and back, with the focus on the heading", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto("/tags?view=spread");
+      await hydrated(page, zoomButton(page, "wyjazd A"));
+      const back = spread(page).getByRole("button", { name: "Wróć do wszystkich tagów" });
+      const up = spread(page).getByRole("button", { name: /^Poziom wyżej: / });
+      await expect(back).toHaveCount(0);
+
+      await zoomButton(page, "wyjazd A").focus();
+      await page.keyboard.press("Enter");
+      await expect(slice(page, "wyjazd A")).toBeFocused();
+      await expect(slice(page, "wyjazd A")).toHaveCSS("outline-style", "solid");
+      await expect(sliceAmount(page, "Wydatki")).toHaveText("20,70 zł");
+      await expect(sliceAmount(page, "Wpływy")).toHaveText("0,00 zł");
+      await expect(sliceAmount(page, "Razem")).toHaveText("-20,70 zł");
+      await expect(spreadRows(page)).toHaveText([/^Kategoria B.*20,70\szł.*100,00%/]);
+      await expect(back).toBeVisible();
+      await expect(up).toHaveCount(0);
+
+      await zoomButton(page, "Kategoria B").focus();
+      await page.keyboard.press("Enter");
+      await expect(slice(page, "Kategoria B")).toBeFocused();
+      await expect(sliceAmount(page, "Wpływy")).toHaveCount(0);
+      await expect(
+        spread(page).getByText(/^Lista liczy całe transakcje, więc przy podzielonych/),
+      ).toBeVisible();
+      await expect(spreadRows(page)).toHaveText([/^Podkategoria 2.*20,70\szł.*100,00%/]);
+      await expect(zoomButton(page, "Podkategoria 2")).toHaveCount(0);
+
+      await expect(up).toHaveAccessibleName("Poziom wyżej: wyjazd A");
+      await up.focus();
+      await page.keyboard.press("Enter");
+      await expect(slice(page, "wyjazd A")).toBeFocused();
+
+      await back.focus();
+      await page.keyboard.press("Enter");
+      await expect(slice(page, "Wszystkie tagi")).toBeFocused();
+      await expect(spreadRows(page)).toHaveCount(2);
+    });
+
+    test("a tag leads to its list with the same expense, and the zoom is there on the way back", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto("/tags?view=spread");
+      await expect(
+        spread(page).getByRole("link", { name: "Pokaż transakcje: wyjazd B 2026", exact: true }),
+      ).toBeVisible();
+      await hydrated(page, zoomButton(page, "wyjazd A"));
+      await zoomButton(page, "wyjazd A").click();
+      await expect(sliceAmount(page, "Wydatki")).toHaveText("20,70 zł");
+
+      await spread(page).getByRole("link", { name: "Pokaż transakcje", exact: true }).click();
+      await expect(page).toHaveURL(
+        `/transactions?tag=${(await fixtureTagIds()).get("wyjazd A")}&currency=PLN`,
+      );
+      await expect(shownDescriptions(page)).toHaveText(["Zakupy 4", "Zakupy 3"]);
+      await expect(sums(page)).toHaveText([/Wpływy\s*0,00\szł\s*Wydatki\s*-20,70\szł\s*Razem\s*-20,70\szł/]);
+
+      await page.goBack();
+      await expect(page).toHaveURL("/tags?view=spread");
+      await expect(slice(page, "wyjazd A")).toBeVisible();
+      await expect(spreadRows(page)).toHaveText([/^Kategoria B/]);
+    });
+
+    test("the form narrows the spread to dates and a currency, and the zoom starts again", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto("/tags?view=spread");
+      await hydrated(page, zoomButton(page, "wyjazd A"));
+      await zoomButton(page, "wyjazd A").click();
+      await expect(slice(page, "wyjazd A")).toBeVisible();
+
+      const from = page.getByLabel("Od", { exact: true }).filter({ visible: true });
+      const to = page.getByLabel("Do", { exact: true }).filter({ visible: true });
+      const currency = page.getByRole("combobox", { name: "Waluta", exact: true });
+      const show = page.getByRole("button", { name: "Pokaż", exact: true });
+      await expect(from).toHaveValue("");
+      await expect(currency).toHaveValue("PLN");
+
+      // The day of "Wydatek w euro": the first and the last day count.
+      await from.fill("2026-03-05");
+      await to.fill("2026-03-05");
+      await currency.selectOption("EUR");
+      await show.click();
+      await expect(page).toHaveURL("/tags?view=spread&from=2026-03-05&to=2026-03-05&currency=EUR");
+      await expect(slice(page, "Wszystkie tagi")).toBeVisible();
+      await expect(sliceAmount(page, "Wydatki")).toHaveText("42,00 €");
+      await expect(spreadRows(page)).toHaveText([/^wyjazd A.*42,00\s€.*100,00%/]);
+      await expect(from).toHaveValue("2026-03-05");
+
+      // No tagged expense in PLN that day, and a link back to the currency that has one.
+      await currency.selectOption("PLN");
+      await show.click();
+      await expect(page).toHaveURL("/tags?view=spread&from=2026-03-05&to=2026-03-05&currency=PLN");
+      await expect(spread(page).getByText("Brak transakcji z tagami")).toBeVisible();
+      await spread(page).getByRole("link", { name: "Pokaż EUR", exact: true }).click();
+      await expect(page).toHaveURL("/tags?view=spread&from=2026-03-05&to=2026-03-05&currency=EUR");
+      await expect(spreadRows(page)).toHaveText([/^wyjazd A.*42,00\s€/]);
+      await expect(currency).toHaveValue("EUR");
+    });
+
+    test("every kind of row of the spread adds up to its tag, and the wider lists are explained", async ({
+      page,
+    }) => {
+      try {
+        await insertOwnSpread("tag e2e rozkład", "tag e2e wpływ");
+        await signIn(page);
+        await page.goto(`/tags?${new URLSearchParams({ view: "spread", ...SPREAD_MONTH })}`);
+        const noSlice = spread(page).getByText("Kwota zero lub poniżej zera nie ma wycinka");
+        const directList = spread(page).getByText(/^Link przy „Bezpośrednio w kategorii”/);
+        const remainderList = spread(page).getByText(/^Link przy „Niezgodna różnica”/);
+        await expect(spreadRows(page)).toHaveText([
+          /^tag e2e rozkład.*178,50\szł.*100,00%.*0,00\szł.*-178,50\szł/,
+          /^tag e2e wpływ.*0,00\szł.*—.*80,00\szł.*80,00\szł/,
+        ]);
+        await expect(noSlice).toBeVisible();
+        // No transaction has two tags here, so nothing has to be explained.
+        await expect(spread(page).getByText(/^Tagi razem dają/)).toHaveCount(0);
+        // A tag with inflows only does not unfold.
+        await expect(zoomButton(page, "tag e2e wpływ")).toHaveCount(0);
+
+        await hydrated(page, zoomButton(page, "tag e2e rozkład"));
+        await zoomButton(page, "tag e2e rozkład").click();
+        await expect(spreadRows(page)).toHaveText([
+          /^Kategoria B.*120,00\szł.*67,23%/,
+          /^Kategoria A.*50,00\szł.*28,01%/,
+          /^Bez kategorii.*7,00\szł.*3,92%/,
+          /^Niezgodna różnica.*1,50\szł.*0,84%/,
+        ]);
+        await expect(remainderList).toBeVisible();
+        await expect(noSlice).toHaveCount(0);
+
+        await zoomButton(page, "Kategoria A").click();
+        await expect(spreadRows(page)).toHaveText([
+          /^Etykieta 1.*40,00\szł.*80,00%/,
+          /^Bez etykiety.*10,00\szł.*20,00%/,
+        ]);
+        await spread(page).getByRole("button", { name: "Poziom wyżej: tag e2e rozkład" }).click();
+
+        await zoomButton(page, "Kategoria B").click();
+        await expect(spreadRows(page)).toHaveText([
+          /^Podkategoria 2.*130,00\szł.*86,67%/,
+          /^Bezpośrednio w kategorii.*20,00\szł.*13,33%/,
+          /^Podkategoria 1.*-30,00\szł.*—/,
+        ]);
+        await expect(directList).toBeVisible();
+        await expect(remainderList).toHaveCount(0);
+        await expect(noSlice).toBeVisible();
+      } finally {
+        await restoreTags();
+      }
+    });
+
+    test("a click in the chart and a zoom in the table move both together, and the middle leads up", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto("/tags?view=spread");
+      const categoryB = await chartSlice(page, "wyjazd A", "Kategoria B");
+      const subcategory = await chartSlice(page, "wyjazd A", "Kategoria B", "Podkategoria 2");
+      // Two tags with a category and a subcategory each: three rings, or two on a phone.
+      const threeRings = viewport.width >= 768;
+      await expect(chartSlices(page)).toHaveCount(threeRings ? 6 : 4);
+      await expect(subcategory).toHaveCount(threeRings ? 1 : 0);
+      // What was spent, not the sum of the slices, and no share.
+      await expect(chartMiddle(page)).toHaveText(/^Wszystkie tagi20,70\szł$/);
+
+      await clickSlice(page, await chartSlice(page, "wyjazd A"));
+      await expect(slice(page, "wyjazd A")).toBeVisible();
+      await expect(slice(page, "wyjazd A")).not.toBeFocused();
+      await expect(spreadRows(page)).toHaveText([/^Kategoria B.*20,70\szł/]);
+      await expect(chartSlices(page)).toHaveCount(2);
+      await expect(subcategory).toHaveCount(1);
+      await expect(chartMiddle(page)).toHaveText(/^wyjazd A20,70\szł$/);
+
+      await zoomButton(page, "Kategoria B").click();
+      await expect(slice(page, "Kategoria B")).toBeFocused();
+      await expect(chartSlices(page)).toHaveCount(1);
+      await expect(categoryB).toHaveCount(0);
+      await expect(subcategory).toHaveCount(1);
+      await expect(chartMiddle(page)).toHaveText(/^Kategoria B20,70\szł$/);
+
+      // One level at a time, as "Poziom wyżej".
+      await clickMiddle(page);
+      await expect(slice(page, "wyjazd A")).toBeVisible();
+      await expect(spreadRows(page)).toHaveText([/^Kategoria B/]);
+      await expect(chartSlices(page)).toHaveCount(2);
+      await clickMiddle(page);
+      await expect(slice(page, "Wszystkie tagi")).toBeVisible();
+      await expect(spreadRows(page)).toHaveCount(2);
+      // There is nothing above.
+      await clickMiddle(page);
+      await expect(slice(page, "Wszystkie tagi")).toBeVisible();
+
+      // A slice of an outer ring is opened at once.
+      await clickSlice(page, categoryB);
+      await expect(slice(page, "Kategoria B")).toBeVisible();
+      await expect(spreadRows(page)).toHaveText([/^Podkategoria 2/]);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+    });
+
+    test("a slice that does not unfold is chosen with its row, and one step up only clears the choice", async ({
+      page,
+    }) => {
+      try {
+        await insertOwnSpread("tag e2e rozkład", "tag e2e wpływ");
+        await signIn(page);
+        await page.goto(`/tags?${new URLSearchParams({ view: "spread", ...SPREAD_MONTH })}`);
+        const tag = "tag e2e rozkład";
+        const chosenRow = spread(page).locator("[aria-current=true]").filter({ visible: true });
+        const up = spread(page).getByRole("button", { name: /^Poziom wyżej: / });
+        const wholeCategory = [
+          /^Podkategoria 2.*130,00\szł/,
+          /^Bezpośrednio w kategorii.*20,00\szł/,
+          /^Podkategoria 1.*-30,00\szł/,
+        ];
+        // The tag with inflows only has no slice.
+        await expect(await chartSlice(page, "tag e2e wpływ")).toHaveCount(0);
+        await clickSlice(page, await chartSlice(page, tag));
+        await expect(slice(page, tag)).toBeVisible();
+
+        // A slice of the outer ring: 130 of the 150 above zero in 120 of 178,50.
+        const subcategory = await chartSlice(page, tag, "Kategoria B", "Podkategoria 2");
+        await pointAt(page, subcategory);
+        await expect(chartMiddle(page)).toHaveText(/^Podkategoria 2130,00\szł58,26%$/);
+        // Below zero, so only the table has it.
+        await expect(await chartSlice(page, tag, "Kategoria B", "Podkategoria 1")).toHaveCount(0);
+        await page.mouse.move(0, 0);
+        await expect(chartMiddle(page)).toHaveText(/^tag e2e rozkład178,50\szł$/);
+
+        await clickSlice(page, subcategory);
+        await expect(slice(page, "Podkategoria 2")).toBeVisible();
+        await expect(sliceAmount(page, "Wydatki")).toHaveText(/^130,00\szł$/);
+        await expect(
+          spread(page).getByRole("link", { name: "Pokaż transakcje", exact: true }),
+        ).toHaveAttribute("href", /&category=[0-9a-f-]{36}/);
+        await expect(spreadRows(page)).toHaveText(wholeCategory);
+        await expect(chosenRow).toHaveText([/^Podkategoria 2/]);
+        await expect(chartSlices(page)).toHaveCount(2);
+        await expect(chartMiddle(page)).toHaveText(/^Podkategoria 2130,00\szł86,67%$/);
+
+        await expect(up).toHaveAccessibleName("Poziom wyżej: Kategoria B");
+        await up.click();
+        await expect(slice(page, "Kategoria B")).toBeFocused();
+        await expect(chosenRow).toHaveCount(0);
+        await expect(spreadRows(page)).toHaveText(wholeCategory);
+        await expect(chartSlices(page)).toHaveCount(2);
+
+        // Its list is wider, which is said once, with the amounts of the slice.
+        await clickSlice(
+          page,
+          await chartSlice(page, tag, "Kategoria B", "Bezpośrednio w kategorii"),
+        );
+        await expect(slice(page, "Bezpośrednio w kategorii")).toBeVisible();
+        await expect(chosenRow).toHaveText([/^Bezpośrednio w kategorii/]);
+        await expect(spread(page).getByText(/^Link przy „Bezpośrednio w kategorii”/)).toHaveCount(1);
+        await expect(spread(page).getByText(/^Lista liczy całe transakcje/)).toHaveCount(0);
+
+        // The middle takes the same two steps.
+        await clickMiddle(page);
+        await expect(slice(page, "Kategoria B")).toBeVisible();
+        await expect(chosenRow).toHaveCount(0);
+        await expect(spreadRows(page)).toHaveText(wholeCategory);
+        await clickMiddle(page);
+        await expect(slice(page, tag)).toBeVisible();
+
+        await clickSlice(page, await chartSlice(page, tag, "Bez kategorii"));
+        await expect(slice(page, "Bez kategorii")).toBeVisible();
+        await expect(up).toHaveAccessibleName(`Poziom wyżej: ${tag}`);
+        await spread(page).getByRole("button", { name: "Wróć do wszystkich tagów" }).click();
+        await expect(slice(page, "Wszystkie tagi")).toBeFocused();
+      } finally {
+        await restoreTags();
+      }
+    });
+
+    test("a category below zero opened from the table has a line in place of the chart", async ({
+      page,
+    }) => {
+      try {
+        await insertOwnSpread("tag e2e rozkład", "tag e2e wpływ", CATEGORY_BELOW_ZERO);
+        await signIn(page);
+        await page.goto(`/tags?${new URLSearchParams({ view: "spread", ...SPREAD_MONTH })}`);
+        const nothing = spread(page).getByText("więc nie ma czego narysować");
+        await hydrated(page, zoomButton(page, "tag e2e rozkład"));
+        await zoomButton(page, "tag e2e rozkład").click();
+        await expect(spreadRows(page)).toHaveText([
+          /^Kategoria A.*80,00\szł.*100,00%/,
+          /^Kategoria B.*-30,00\szł.*—/,
+        ]);
+        await expect(chartMiddle(page)).toHaveCount(1);
+        await expect(nothing).toHaveCount(0);
+
+        await zoomButton(page, "Kategoria B").click();
+        await expect(slice(page, "Kategoria B")).toBeFocused();
+        await expect(nothing).toBeVisible();
+        await expect(chartMiddle(page)).toHaveCount(0);
+        await expect(spreadRows(page)).toHaveText([/^Podkategoria 1.*-30,00\szł.*—/]);
+
+        await spread(page).getByRole("button", { name: "Poziom wyżej: tag e2e rozkład" }).click();
+        await expect(chartMiddle(page)).toHaveCount(1);
+      } finally {
+        await restoreTags();
+      }
+    });
+
     test("a tag is renamed, and the name of another tag is refused under the field", async ({
       page,
     }) => {
@@ -1223,6 +1773,26 @@ test("a change of many without a selection leads back to the list, and nothing t
   await expect(bulkForm(page).getByRole("button", { name: "Zdejmij tagi" })).toBeDisabled();
 });
 
+test("malformed parameters of the page of tags fall back to the list, to no dates and to PLN", async ({
+  page,
+}) => {
+  await signIn(page);
+  for (const query of ["view=chart", "view=", "view=spread&view=spread"]) {
+    await page.goto(`/tags?${query}`);
+    await expect(tagRows(page)).toHaveCount(fixtureTags.length);
+    await expect(views(page).getByRole("link", { name: "Lista" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  }
+
+  await page.goto("/tags?view=spread&from=2026-02-30&to=&currency=XYZ");
+  await expect(sliceAmount(page, "Wydatki")).toHaveText("20,70 zł");
+  await expect(page.getByLabel("Od", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Do", { exact: true })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Waluta", exact: true })).toHaveValue("PLN");
+});
+
 test("an unknown tag ends in its own 404 that leads back to the tags", async ({ page }) => {
   await signIn(page);
   for (const id of ["01900000-0000-7000-8000-000000000000", "not-an-id"]) {
@@ -1320,6 +1890,27 @@ test("the list opens on typing, a click or the down arrow, and Escape closes it"
   } finally {
     await restoreTags();
   }
+});
+
+test.describe("on a phone with touch", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("a tapped slice zooms the chart, and is not left in its middle after the way back", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.goto("/tags?view=spread");
+    const { x, y } = await pointIn(await chartSlice(page, "wyjazd A"));
+    await page.touchscreen.tap(x, y);
+    await expect(slice(page, "wyjazd A")).toBeVisible();
+    await expect(spreadRows(page)).toHaveText([/^Kategoria B/]);
+    await expect(chartMiddle(page)).toHaveText(/^wyjazd A20,70\szł$/);
+
+    await spread(page).getByRole("button", { name: "Wróć do wszystkich tagów" }).tap();
+    await expect(slice(page, "Wszystkie tagi")).toBeVisible();
+    await expect(chartMiddle(page)).toHaveText(/^Wszystkie tagi20,70\szł$/);
+    await expect(spread(page).locator("[data-slot=sunburst-outline]")).toHaveCount(0);
+  });
 });
 
 test.describe("on a phone", () => {

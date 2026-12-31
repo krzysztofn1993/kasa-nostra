@@ -6,7 +6,7 @@ import { transactions, transactionTags } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
 import { insertAccount, insertTag } from "@/lib/db/test-rows";
 import { type AccountId, TagIdSchema, type TransactionId } from "@/lib/ids";
-import { getTag, listTags, readTransactionTags } from "@/lib/tags/queries";
+import { getTag, hasTags, listTags, readTransactionTags } from "@/lib/tags/queries";
 
 const pool = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
 const db = drizzle({ client: pool });
@@ -43,6 +43,14 @@ async function setUp() {
   ]);
   return { first, second, untagged, sail, boat, summer };
 }
+
+describe("hasTags", () => {
+  it("is true from the first tag, also one of no transaction", async () => {
+    expect(await hasTags(db)).toBe(false);
+    await insertTag(db, "lato", "tag_1");
+    expect(await hasTags(db)).toBe(true);
+  });
+});
 
 describe("listTags and getTag", () => {
   it("give the tags with the number of their transactions, in Polish order", async () => {

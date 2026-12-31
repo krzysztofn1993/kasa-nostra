@@ -455,6 +455,11 @@ export type TermKey =
   | "reportingScopeField"
   | "personOverridden"
   | "tag"
+  | "tagSpread"
+  | "tagSpreadExpense"
+  | "tagSpreadShare"
+  | "tagSpreadUncategorized"
+  | "tagSpreadRemainder"
   | "listSum"
   | "sourceTrace"
   | "parts"
@@ -697,6 +702,16 @@ export const termGlossary = {
   personOverridden:
     "Osobę transakcji ustawiono ręcznie w jej ustawieniach, zamiast brać ją z konta. Filtr osoby na liście transakcji liczy transakcję przy tej osobie.",
   tag: "Własne oznaczenie całej transakcji, jak „wyjazd A”; jedna transakcja może mieć wiele tagów. Tag nie należy do kategorii jak etykieta i nie zmienia sum w raportach.",
+  tagSpread:
+    "Jak wydatki z tagami dzielą się na tagi, kategorie i podkategorie w jednej walucie. Transakcja z kilkoma tagami liczy się w każdym z nich, więc tagi razem mogą dać więcej, niż wydano.",
+  tagSpreadExpense:
+    "Suma wszystkich wydatków, także niezatwierdzonych i przelewów na własne konta, jak „Wydatki” w sumie listy transakcji. Może się różnić od raportów i odpowiedzi czatu, które liczą tylko zatwierdzone.",
+  tagSpreadShare:
+    "Jaką część pokazanego koła zajmuje wycinek, na przykład 300 zł z 1200 zł to 25%. Przy wszystkich tagach to udział w sumie tagów, a nie we wszystkich wydatkach.",
+  tagSpreadUncategorized:
+    "Wydatki, które nie mają jeszcze żadnej kategorii. Nadaj im kategorię na liście transakcji, a trafią do swojego wycinka.",
+  tagSpreadRemainder:
+    "Różnica między kwotą transakcji a sumą jej części, gdy części nie sumują się dokładnie. Zniknie po poprawieniu podziału transakcji.",
   listSum:
     "Suma pełnych kwot wszystkich transakcji z listy, ze wszystkich jej stron, także niezatwierdzonych i przelewów między własnymi kontami. Dlatego może się różnić od sum w raportach.",
   "transactionOrigin.legacy_migration":
@@ -1261,6 +1276,10 @@ export const tagPageTexts = {
   actionsColumn: "Działania",
   listName: "Tagi",
   loadingList: "Ładowanie tagów",
+  /** The links to the two tabs of the page. */
+  viewsName: "Widok tagów",
+  viewList: "Lista",
+  viewSpread: "Rozkład",
   /** The number of transactions of a tag: "Bez transakcji", "1 transakcja", "2 transakcje". */
   count: (count: number) =>
     count === 0 ? "Bez transakcji" : pluralForm(count, "transakcja", "transakcje", "transakcji"),
@@ -1310,6 +1329,64 @@ export const tagPageTexts = {
   colorRefused: "Ten kolor ma już inny tag. Wybierz wolny.",
   countChanged:
     "Liczba transakcji z tym tagiem zmieniła się od otwarcia tej strony. Sprawdź nową liczbę i potwierdź jeszcze raz.",
+} as const;
+
+/** The tab "Rozkład" of the page "Tagi": what was spent with each tag, by category. */
+export const tagSpreadTexts = {
+  title: "Rozkład wydatków po tagach",
+  /** The form of the selection. */
+  from: "Od",
+  to: "Do",
+  currency: "Waluta",
+  show: "Pokaż",
+  loading: "Ładowanie rozkładu tagów",
+  /** The start, with no slice chosen. */
+  allTags: "Wszystkie tagi",
+  /** Rows whose names are not data; the parts of a root itself are `categoryMatrixDirectRowName`. */
+  uncategorized: "Bez kategorii",
+  remainder: "Niezgodna różnica",
+  /** The first column of the table, by what its rows are. */
+  tagColumn: "Tag",
+  categoryColumn: "Kategoria",
+  labelColumn: "Etykieta",
+  expense: "Wydatki",
+  share: "Udział",
+  inflow: "Wpływy",
+  net: "Razem",
+  linkColumn: "Transakcje",
+  /** The share of an amount of zero or below. */
+  noShare: "—",
+  showTransactions: "Pokaż transakcje",
+  /** The same link in a row, for a screen reader. */
+  showTransactionsOf: (name: string) => `Pokaż transakcje: ${name}`,
+  zoomIn: (name: string) => `Powiększ: ${name}`,
+  backToAll: "Wróć do wszystkich tagów",
+  levelUp: (name: string) => `Poziom wyżej: ${name}`,
+  /** Under the amount of all tags, around the sum of the tags and what was spent. */
+  overlap: {
+    beforeTags: "Tagi razem dają ",
+    beforeSpent: ", a wydano ",
+    after: ", bo transakcja z kilkoma tagami liczy się w każdym z nich.",
+  },
+  wholeTransactions:
+    "Lista liczy całe transakcje, więc przy podzielonych jej suma może być większa niż kwota tutaj.",
+  /** Under the chart, and in its place when no amount is above zero. */
+  thinSlices: "Bardzo cienkie wycinki łatwiej otworzyć z tabeli niżej.",
+  nothingToDraw: "Nie ma tu wydatków powyżej zera, więc nie ma czego narysować.",
+  /** The lines under the table; the last two also about the chosen slice. */
+  noSlice: "Kwota zero lub poniżej zera nie ma wycinka ani udziału.",
+  directList:
+    "Link przy „Bezpośrednio w kategorii” pokazuje całą kategorię razem z podkategoriami.",
+  remainderList:
+    "Link przy „Niezgodna różnica” pokazuje wszystkie transakcje do przeglądu, także te, których części się sumują.",
+  emptyTitle: "Brak transakcji z tagami",
+  emptyDescription: (currency: string, inDates: boolean) =>
+    inDates
+      ? `W tym okresie żadna transakcja w walucie ${currency} nie ma tagu.`
+      : `Żadna transakcja w walucie ${currency} nie ma tagu.`,
+  /** Before the links to the currencies that have tagged expenses. */
+  otherCurrencies: "Wydatki z tagami w innych walutach:",
+  showCurrency: (currency: string) => `Pokaż ${currency}`,
 } as const;
 
 /** The title of the history page. */

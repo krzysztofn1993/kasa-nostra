@@ -30,6 +30,7 @@ import type { TagWithCount } from "@/lib/tags/queries";
 import { transactionsHref } from "@/lib/transactions/filters";
 
 import { TagChip } from "./tag-chip";
+import { TagViewLinksSkeleton } from "./tag-views";
 
 /** The address of the edit page of a tag. */
 export function tagEditHref(id: TagWithCount["id"]): string {
@@ -149,33 +150,37 @@ export function NoTags() {
 }
 
 /**
- * The shape of the list while it loads, so nothing jumps when it arrives:
- * table rows from `md`, the cards of a phone below it.
+ * The shape of the list while it loads, so nothing jumps when it arrives: the
+ * links to the tabs of the page, then table rows from `md` and the cards of a
+ * phone below it.
  */
 export function TagListSkeleton() {
   return (
-    <Card className="gap-0 py-0" aria-busy="true" aria-label={tagPageTexts.loadingList}>
-      <div className="hidden flex-col divide-y md:flex">
-        {Array.from({ length: 3 }, (_, index) => (
-          <div key={index} className="flex items-center gap-4 px-4 py-3">
-            <div className="flex-1">
-              <Skeleton className="h-6 w-32" />
+    <div aria-busy="true" aria-label={tagPageTexts.loadingList} className="flex flex-col gap-4">
+      <TagViewLinksSkeleton />
+      <Card className="gap-0 py-0">
+        <div className="hidden flex-col divide-y md:flex">
+          {Array.from({ length: 3 }, (_, index) => (
+            <div key={index} className="flex items-center gap-4 px-4 py-3">
+              <div className="flex-1">
+                <Skeleton className="h-6 w-32" />
+              </div>
+              <Skeleton className="h-5 w-24" />
+              <Skeleton className="h-10 w-24" />
             </div>
-            <Skeleton className="h-5 w-24" />
-            <Skeleton className="h-10 w-24" />
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-col divide-y md:hidden">
-        {Array.from({ length: 3 }, (_, index) => (
-          <div key={index} className="flex flex-col gap-4 px-4 py-4">
-            <Skeleton className="h-6 w-28" />
-            <Skeleton className="h-5 w-24" />
-            <Skeleton className="h-11 w-full" />
-          </div>
-        ))}
-      </div>
-    </Card>
+          ))}
+        </div>
+        <div className="flex flex-col divide-y md:hidden">
+          {Array.from({ length: 3 }, (_, index) => (
+            <div key={index} className="flex flex-col gap-4 px-4 py-4">
+              <Skeleton className="h-6 w-28" />
+              <Skeleton className="h-5 w-24" />
+              <Skeleton className="h-11 w-full" />
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
   );
 }
 

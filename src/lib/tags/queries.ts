@@ -1,5 +1,6 @@
-// Reads the tags: all of them with the number of their transactions, one, and
-// those of given transactions. The writes and the pages share them.
+// Reads the tags: all of them with the number of their transactions, whether
+// there is any, one, and those of given transactions. The writes and the pages
+// share them.
 //
 // Takes the database handle as a parameter and knows nothing about Next, so
 // the database tests can load it. Imports only packages and relative `.ts`
@@ -33,6 +34,12 @@ export async function listTags(db: DbHandle): Promise<TagWithCount[]> {
     .leftJoin(transactionTags, eq(transactionTags.tagId, tags.id))
     .groupBy(tags.id);
   return rows.sort(compareTags);
+}
+
+/** Whether there is any tag, also one of no transaction. */
+export async function hasTags(db: DbHandle): Promise<boolean> {
+  const rows = await db.select({ id: tags.id }).from(tags).limit(1);
+  return rows.length > 0;
 }
 
 /** The tag `id` with the number of its transactions, or null when there is none. */
