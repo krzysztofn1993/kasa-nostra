@@ -157,11 +157,14 @@ one checked. The app refuses a redirect from the model server. When the computer
 model is off, the chat says that the model is not available. One model turn may
 take `MODEL_TIMEOUT_MS`, and a whole answer three minutes once its turn has
 come: the app asks the model one question at a time and tells the others
-their place in the line. The bank scheduler asks the same model for
-suggestions of categories (see [Scripts](scripts.md)); the two processes share
-one lock in the database (a PostgreSQL advisory lock), so the model never
-gets two questions at once, and a question of the chat that waits for the
-scheduler says that the model is busy in the background.
+their place in the line. The app also asks the model for suggestions of
+categories and tags, right after some changes and when you search a period for
+tags, and the bank scheduler asks it for both at its hours (see
+[Scripts](scripts.md)). The two processes share one lock in the database (a
+PostgreSQL advisory lock), so the model never gets two questions at once. These
+jobs free the model after each question, so the chat may wait for a single
+question about categories or tags, never for a whole search. A question of the
+chat that waits for the scheduler says that the model is busy in the background.
 
 Then sign in with the administrator account of the instance (see
 [Configuration](configuration.md), with the hash from

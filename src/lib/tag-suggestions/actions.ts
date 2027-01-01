@@ -8,7 +8,9 @@
 // transaction after the write. About a whole group, for a card of the page of
 // the proposals (`src/components/tags/tag-proposals.tsx`), over
 // `proposal-write.ts`. Each takes the session first, then the form parsed, the
-// database, the write and a Polish message, and never navigates.
+// database, the write and a Polish message, and never navigates. The last one
+// starts a search of the model in a chosen period (`model-after.ts`), for the
+// form of that page (`src/components/tags/tag-search-form.tsx`).
 //
 // The history learns from the decisions about an existing tag, so such a write
 // then runs the suggestions of that tag for every transaction (`suggestTags`),
@@ -35,6 +37,7 @@ import {
   TransactionIdSchema,
 } from "@/lib/ids";
 import { TAG_PROPOSAL_MAX_ITEMS } from "@/lib/tag-suggestions/group";
+import { startTagSearch } from "@/lib/tag-suggestions/model-after";
 import {
   isStaleCard,
   tagGroupDecidedState,
@@ -49,6 +52,14 @@ import {
   rejectTagProposal,
 } from "@/lib/tag-suggestions/proposal-write";
 import { suggestTags } from "@/lib/tag-suggestions/run";
+import {
+  type TagSearchActionState,
+  tagSearchErrorState,
+  tagSearchPeriodErrorState,
+  tagSearchStartedState,
+} from "@/lib/tag-suggestions/search-action-state";
+import { checkSearchPeriod } from "@/lib/tag-suggestions/search-period";
+import { tagJobStates } from "@/lib/tag-suggestions/search-state";
 import { acceptTagSuggestion, rejectTagSuggestion } from "@/lib/tag-suggestions/suggestion-write";
 import { getTag } from "@/lib/tags/queries";
 import {
@@ -277,4 +288,31 @@ export async function decideTagSuggestionsAction(
   }
   await afterGroup(db.db, id.data);
   return tagGroupDecidedState(tag?.name ?? "", { ...result, ticked: ticked.length });
+}
+
+const SearchFormSchema = z.object({ from: z.string().catch(""), to: z.string().catch("") });
+
+/**
+ * Starts a search of the model for tags in a period, after the response; the
+ * page follows it through `GET /api/tag-search`. It writes nothing itself.
+ * Fields: `from` and `to`, both `YYYY-MM-DD`.
+ */
+export async function startTagSearchAction(
+  _prev: TagSearchActionState,
+  formData: FormData,
+): Promise<TagSearchActionState> {
+  await verifySession();
+
+  const { from, to } = SearchFormSchema.parse({
+    from: formData.get("from"),
+    to: formData.get("to"),
+  });
+  const checked = checkSearchPeriod(from, to);
+  if (!checked.ok) {
+    return tagSearchPeriodErrorState(checked);
+  }
+  const db = getDb();
+  const outcome = db.ok ? startTagSearch(db.db, checked.period) : "database-not-configured";
+  const jobs = tagJobStates(Date.now());
+  return outcome === "started" ? tagSearchStartedState(jobs) : tagSearchErrorState(outcome, jobs);
 }

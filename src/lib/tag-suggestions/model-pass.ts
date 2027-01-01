@@ -3,7 +3,8 @@
 // asked about (`model.ts`) and its answer written (`model-answer-write.ts`).
 // This only leads the pass and writes nothing itself. The bank scheduler runs
 // it after the pass of the categories, and the app after "Pobierz teraz", for
-// the windows with new transactions only (`runTagModelNow`).
+// the windows with new transactions only (`runTagModelNow`), and for a period
+// the user chose, every window again (`runTagSearch`).
 //
 // - Before the first question the model must be in the home network
 //   (`assertLocalModel`).
@@ -45,6 +46,7 @@ import {
   type TagPeriod,
   type TagPeriodRow,
 } from "./model-queries.ts";
+import { type TagJob, trackTagJob } from "./search-state.ts";
 import { tagWindowsToAsk } from "./windows.ts";
 
 /** The most questions of a pass of the scheduler. */
@@ -55,6 +57,9 @@ export const TAG_MODEL_PASS_PAUSE_MS = 5_000;
 
 /** The most questions after one download. */
 export const TAG_MODEL_NOW_LIMIT = 5;
+
+/** The deadline of a search in a chosen period, from its start. */
+export const TAG_SEARCH_DEADLINE_MS = 1_800_000;
 
 /** The days the model looks at by itself, today included. */
 export const TAG_MODEL_PERIOD_DAYS = 90;
@@ -240,6 +245,12 @@ export function describeTagModelPass(result: TagModelPassResult): string {
   ].join(" ");
 }
 
+/** What a pass of the app is given; it chooses the windows itself, and tells `job` how it goes. */
+type TagJobOptions = Omit<
+  TagModelPassOptions,
+  "onlyWith" | "askAgain" | "limit" | "pauseMs" | "onProgress"
+>;
+
 /**
  * The pass after a download of the transactions `ids`: the windows of the last
  * days that hold one of them, at most `TAG_MODEL_NOW_LIMIT`, without a pause.
@@ -247,16 +258,37 @@ export function describeTagModelPass(result: TagModelPassResult): string {
  */
 export async function runTagModelNow(
   db: NodePgDatabase,
+  job: TagJob,
   ids: readonly TransactionId[],
-  options: Omit<TagModelPassOptions, "onlyWith" | "askAgain" | "limit" | "pauseMs">,
+  options: TagJobOptions,
 ): Promise<TagModelPassResult> {
-  const result = await runTagModelPass(db, {
-    ...options,
-    onlyWith: ids,
-    limit: TAG_MODEL_NOW_LIMIT,
-    pauseMs: 0,
-  });
+  const result = await trackTagJob(job, (onProgress) =>
+    runTagModelPass(db, {
+      ...options,
+      onProgress,
+      onlyWith: ids,
+      limit: TAG_MODEL_NOW_LIMIT,
+      pauseMs: 0,
+    }),
+  );
   console.log(`Tags from the model after a download: ${describeTagModelPass(result)}`);
+  return result;
+}
+
+/**
+ * The search in a period the user chose: every window of it, also one the
+ * model answered before, without a limit or a pause. Logs its numbers; never
+ * throws.
+ */
+export async function runTagSearch(
+  db: NodePgDatabase,
+  job: TagJob,
+  options: TagJobOptions,
+): Promise<TagModelPassResult> {
+  const result = await trackTagJob(job, (onProgress) =>
+    runTagModelPass(db, { ...options, onProgress, askAgain: true, limit: Infinity, pauseMs: 0 }),
+  );
+  console.log(`Tags from the model in a chosen period: ${describeTagModelPass(result)}`);
   return result;
 }
 

@@ -110,13 +110,19 @@ background for the lists with a new transaction, at most 5 questions. The
 model gets the day of each transaction, its description and the name of the other
 party, both with every run of 8 or more digits and every IBAN masked and cut at
 120 characters, the direction and the currency, and the names of the existing
-tags used near these days, at most 100; never an amount, an account number, an
-ID or a comment. It names the transactions of one event, such as a trip. When
-the name is that of a tag used near these days, or half of the group already has
-one, that tag is suggested for the others; otherwise at least 3 transactions
-become a proposal of a new tag, or join the one that waits. Nothing gets a tag
-without your click, and a group you rejected does not come back. A list is asked
-about again only when it holds a transaction the model has not seen. A list
+tags used near these days or not used yet, at most 100; never an amount, an
+account number, an ID or a comment. A transaction with an amount of zero, or with
+neither a description nor another party, is left out. The model names the
+transactions of one event, such as a trip. When the name is that of one of these
+tags, or at least half of the group already has the tag of one event (used over
+at most 90 days), that tag is suggested for the others; otherwise at least 3
+transactions become a proposal of a new tag, or join the one that waits. Nothing
+gets a tag without your click, and a group you rejected does not come back (see
+[Suggestions of tags](category-suggestions.md#suggestions-of-tags)). A list is
+asked about again only when it holds a transaction the model has not seen.
+"Szukaj" on the page "Propozycje tagów" sends the same data for a period you
+choose, at most 12 months, about every list in it, also one the model has seen,
+for at most 30 minutes; the app does that, not the scheduler. A list
 the model answers with an error is left for the next hour and the pass goes
 on; two errors in a row, or a model that cannot be reached or stays busy, end
 it. The log line is `tag model: questions=… suggested=… proposals=… extended=…

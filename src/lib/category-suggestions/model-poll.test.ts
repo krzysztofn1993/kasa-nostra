@@ -46,6 +46,13 @@ describe("nextModelPollStep", () => {
     });
     expect(nextModelPollStep({ kind: "error" }, 0, MODEL_POLL_MAX_MS)).toEqual({ kind: "stop" });
   });
+
+  it("stops after another limit when it is given one", () => {
+    const pending = { kind: "state", state: "pending" } as const;
+    const limit = 2 * MODEL_POLL_MAX_MS;
+    expect(nextModelPollStep(pending, 0, limit - 1, limit)).toEqual({ kind: "wait", failures: 0 });
+    expect(nextModelPollStep(pending, 0, limit, limit)).toEqual({ kind: "stop" });
+  });
 });
 
 describe("readModelPollResponse", () => {

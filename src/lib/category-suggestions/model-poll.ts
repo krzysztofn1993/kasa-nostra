@@ -10,6 +10,9 @@
 // to), and after `MODEL_POLL_MAX_MS`; then it hides the mark, so it never
 // says the model is looking when it can no longer tell.
 //
+// The page of the proposals of tags follows its jobs by the same rules, with a
+// longer limit and a reader of its own endpoint (`readPollJson`).
+//
 // Imports only packages and relative `.ts` paths, so the unit tests load it.
 
 import { z } from "zod";
@@ -53,12 +56,13 @@ export type ModelPollStep =
 
 /**
  * The step after a poll with `outcome`, `failures` failed polls before it in
- * a row and `elapsedMs` since the card started asking.
+ * a row and `elapsedMs` since the card started asking, for at most `maxMs`.
  */
 export function nextModelPollStep(
   outcome: ModelPollOutcome,
   failures: number,
   elapsedMs: number,
+  maxMs: number = MODEL_POLL_MAX_MS,
 ): ModelPollStep {
   if (outcome.kind === "not-json") {
     return { kind: "stop" };
@@ -70,14 +74,17 @@ export function nextModelPollStep(
     return { kind: "refresh" };
   }
   const nextFailures = outcome.kind === "error" ? failures + 1 : 0;
-  if (nextFailures >= MODEL_POLL_MAX_FAILURES || elapsedMs >= MODEL_POLL_MAX_MS) {
+  if (nextFailures >= MODEL_POLL_MAX_FAILURES || elapsedMs >= maxMs) {
     return { kind: "stop" };
   }
   return { kind: "wait", failures: nextFailures };
 }
 
-/** Reads the answer of a poll: its state, or why it is none. */
-export async function readModelPollResponse(response: Response): Promise<ModelPollOutcome> {
+/** Reads the JSON of a poll by `schema`, or why it is none. */
+export async function readPollJson<Body>(
+  response: Response,
+  schema: z.ZodType<Body>,
+): Promise<{ kind: "json"; body: Body } | Extract<ModelPollOutcome, { kind: "not-json" | "error" }>> {
   // A request without a session is sent to the sign-in page, which `fetch` follows.
   if (response.redirected) {
     return { kind: "not-json" };
@@ -94,6 +101,12 @@ export async function readModelPollResponse(response: Response): Promise<ModelPo
   } catch {
     return { kind: "not-json" };
   }
-  const parsed = ModelSuggestionStateResponseSchema.safeParse(body);
-  return parsed.success ? { kind: "state", state: parsed.data.state } : { kind: "not-json" };
+  const parsed = schema.safeParse(body);
+  return parsed.success ? { kind: "json", body: parsed.data } : { kind: "not-json" };
+}
+
+/** Reads the answer of a poll: its state, or why it is none. */
+export async function readModelPollResponse(response: Response): Promise<ModelPollOutcome> {
+  const read = await readPollJson(response, ModelSuggestionStateResponseSchema);
+  return read.kind === "json" ? { kind: "state", state: read.body.state } : read;
 }

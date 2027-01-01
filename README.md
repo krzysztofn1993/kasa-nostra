@@ -50,6 +50,9 @@ copying rows and fixing formulas. Kasa Nostra takes over that work:
   together or apart.
 - **Suggested categories.** Your rules, your earlier decisions and, if you
   want, an AI model on your own hardware suggest a category.
+- **Suggested tags.** The app suggests a tag that similar transactions already
+  have. With the AI model it can also find the transactions of one trip and
+  propose a new tag for them.
 - **Chat.** Ask a question about your money in plain words and see how the
   answer was counted.
 
@@ -179,7 +182,7 @@ The app works without these. Each needs a few more lines in `.env.local`.
 | --- | --- | --- |
 | Bank downloads | Transactions come straight from your banks through [Enable Banking](https://enablebanking.com/). The access is read-only, and the app never sees your bank password. | [Connection to banks](docs/configuration.md#connection-to-banks) |
 | Automatic downloads | A second process, `npm run bank:scheduler`, downloads three times a day. | [Scripts](docs/scripts.md) |
-| Chat and AI suggestions | A language model on a computer in your home network answers questions and suggests categories. | [Chat](docs/chat.md) |
+| Chat and AI suggestions | A language model on a computer in your home network answers questions and suggests categories and tags. | [Chat](docs/chat.md) |
 
 ## Keep it safe
 
@@ -249,7 +252,7 @@ npm run start
 
 - [Configuration](docs/configuration.md): every setting, sign-in, banks, HTTPS
 - [Database](docs/database.md): the database and the rules behind the pages
-- [Rules and suggestions of categories](docs/category-suggestions.md)
+- [Rules and suggestions of categories and tags](docs/category-suggestions.md)
 - [Chat](docs/chat.md): the chat and the AI model at home
 - [Scripts](docs/scripts.md): every command
 - [Moving data from the old version](docs/migration.md): only for users of the

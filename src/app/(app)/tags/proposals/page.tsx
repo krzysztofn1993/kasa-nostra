@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/app-shell/page-header";
 import { ScrollToHash } from "@/components/scroll-to-hash";
 import { TAG_PROPOSAL_ANCHOR_PREFIX } from "@/components/tags/tag-proposal-link";
 import { TagProposalsSkeleton } from "@/components/tags/tag-proposals";
+import { TagSearchSkeleton } from "@/components/tags/tag-search-form";
 import { tagProposalTexts } from "@/i18n/pl";
 
 import { Proposals } from "./proposals";
@@ -24,7 +25,14 @@ export default function TagProposalsPage() {
       {/* The link of a transaction leads to its card, which streams in. */}
       <ScrollToHash prefix={TAG_PROPOSAL_ANCHOR_PREFIX} />
       {/* The proposals read the session and the data at request time. */}
-      <Suspense fallback={<TagProposalsSkeleton />}>
+      <Suspense
+        fallback={
+          <div className="flex flex-col gap-6">
+            <TagSearchSkeleton />
+            <TagProposalsSkeleton />
+          </div>
+        }
+      >
         <Proposals headingId={HEADING_ID} />
       </Suspense>
     </>

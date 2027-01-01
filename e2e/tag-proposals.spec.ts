@@ -24,9 +24,12 @@ import { closeToasts, expectToast, toast } from "./toast";
 // accepted for some of its transactions under another name, rejected for good,
 // refused after it changed; an existing tag decided for a group; the link of a
 // row and of its panel to the card; the keyboard and the size of the touch
-// targets. The proposals are written straight to the database, as the model
-// would leave them; it is never asked. Every test works on transactions of its
-// own in June 2023, a month no other file opens. After each test they, their
+// targets. Their proposals are written straight to the database, as the model
+// would leave them. The search in a chosen period is the one test that asks the
+// fake model, about June 2023 only; the server remembers how it ended for 10
+// minutes, which the page then says over the cards, so the screenshots of the
+// page make a search of their own. Every test works on transactions of its own
+// in June 2023, a month no other file opens. After each test they, their
 // proposals and their tags are deleted, so the other files and the screenshots
 // see the fixtures only; the history entries stay, recorded today, outside the
 // months the other files open. Only correct sign-ins here: the sign-in throttle
@@ -51,8 +54,11 @@ async function onDatabase<T>(work: (db: NodePgDatabase) => Promise<T>): Promise<
 /** The description of the transaction of a day: each its own, so the history suggests nothing. */
 const described = (day: number) => `${OWN} ${"abcdefghijklmnopqrstuvwxyz"[day - 10]}`;
 
-/** Writes a transaction for each day of June 2023, from the 10th on. */
-async function insertOwn(days: readonly number[]): Promise<TransactionId[]> {
+/** Writes a transaction for each day of June 2023, from the 10th on, `described` unless told otherwise. */
+async function insertOwn(
+  days: readonly number[],
+  description: (day: number) => string = described,
+): Promise<TransactionId[]> {
   return onDatabase(async (db) => {
     const [account] = await db
       .select({ id: accounts.id })
@@ -65,7 +71,7 @@ async function insertOwn(days: readonly number[]): Promise<TransactionId[]> {
           accountId: account.id,
           bookingDate: `2023-06-${day}`,
           amountMinor: -1000n,
-          description: described(day),
+          description: description(day),
           origin: "manual" as const,
         })),
       )
@@ -384,6 +390,9 @@ test("the page fits a phone, with touch targets of 44 px", async ({ page }) => {
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBe(true);
   for (const target of [
+    searchCard(page).getByLabel("Od", { exact: true }),
+    searchCard(page).getByLabel("Do", { exact: true }),
+    searchCard(page).getByRole("button", { name: "Szukaj", exact: true }),
     trip.getByLabel("Nazwa nowego tagu"),
     boxTarget(trip, 11),
     trip.getByRole("link", { name: described(11) }),
@@ -397,4 +406,95 @@ test("the page fits a phone, with touch targets of 44 px", async ({ page }) => {
   await expect(box(trip, 11)).not.toBeChecked();
   await accept(trip).click();
   await expect(toast(page, "Odrzucono go dla 1 transakcji.")).toBeVisible();
+});
+
+/** The card "Szukaj w okresie". */
+const searchCard = (page: Page) =>
+  page.getByRole("region", { name: "Szukaj w okresie", exact: true }).filter({ visible: true });
+
+test("a search in a chosen period shows its progress and then the new card without a reload", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  // The fake model names the transactions with "Wyprawa próbna".
+  const trip = (day: number) => `${described(day)} Wyprawa próbna`;
+  await insertOwn([10, 11, 12, 13], trip);
+  await insertOwn([20, 21]);
+  await signIn(page);
+  await page.goto("/tags/proposals");
+  const search = searchCard(page);
+  const [from, to] = [search.getByLabel("Od", { exact: true }), search.getByLabel("Do", { exact: true })];
+  const submit = search.getByRole("button", { name: "Szukaj", exact: true });
+  await hydrated(submit);
+  let loads = 0;
+  page.on("load", () => {
+    loads += 1;
+  });
+
+  // A day more than 12 months is refused at its field, and nothing starts.
+  await from.fill("2023-06-01");
+  await to.fill("2024-06-02");
+  await submit.click();
+  const tooLong = "Okres może mieć najwyżej 12 miesięcy. Wybierz wcześniejszy ostatni dzień.";
+  await expectToast(page, tooLong, { type: "error" });
+  await expect(to).toHaveAttribute("aria-invalid", "true");
+  await expect(to).toHaveAccessibleDescription(tooLong);
+  await expect(to).toBeFocused();
+  await expect(from).toHaveValue("2023-06-01");
+  await expect(submit).toBeEnabled();
+
+  await to.fill("2023-06-30");
+  await submit.click();
+  await expectToast(page, "Rozpoczęto szukanie.", { type: "success" });
+  await expect(toast(page, tooLong)).toHaveCount(0);
+  await expect(search.getByRole("button", { name: "Szukanie…" })).toBeDisabled();
+  await expect(search.getByRole("status")).toHaveText(
+    "01.06.2023–30.06.2023: model lokalny szuka transakcji z jednego wydarzenia.",
+  );
+  await expect(search.getByText("Sprawdzono 0 z 1 fragmentu okresu.")).toBeVisible();
+
+  // Another tab follows the same search.
+  const other = await page.context().newPage();
+  await other.goto("/tags/proposals");
+  await expect(searchCard(other).getByRole("button", { name: "Szukanie…" })).toBeDisabled();
+  await other.close();
+
+  // The fake model gives the name; the app adds the month.
+  const found = card(page, "wyprawa próbna 06.2023");
+  await expect(found).toBeVisible({ timeout: 30_000 });
+  await expect(found.getByText("4 transakcje")).toBeVisible();
+  for (const day of [10, 11, 12, 13]) {
+    await expect(found.getByRole("link", { name: trip(day) })).toBeVisible();
+  }
+  await expect(search.getByRole("status")).toHaveText(
+    "01.06.2023–30.06.2023: szukanie zakończone. Nowe propozycje tagów: 1.",
+  );
+  await expect(submit).toBeEnabled();
+  await expect(from).toHaveValue("2023-06-01");
+  expect(loads).toBe(0);
+
+  // Rejected, the group does not come back with a search that asks again.
+  await hydrated(reject(found));
+  await reject(found).click();
+  await expect(found).toHaveCount(0);
+  await submit.click();
+  await expect(search.getByRole("button", { name: "Szukanie…" })).toBeVisible();
+  await expect(search.getByRole("status")).toHaveText(
+    "01.06.2023–30.06.2023: szukanie zakończone. Model nie znalazł nic nowego.",
+    { timeout: 30_000 },
+  );
+  await expect(found).toHaveCount(0);
+});
+
+test("the state of a search is not given without a session", async ({ request, page }) => {
+  const refused = await request.get("/api/tag-search", { maxRedirects: 0 });
+  expect(refused.status()).toBe(307);
+  expect(refused.headers().location).toMatch(/\/login$/);
+  expect(await refused.text()).not.toContain("search");
+
+  await signIn(page);
+  const given = await page.request.get("/api/tag-search");
+  expect(given.status()).toBe(200);
+  expect(given.headers()["cache-control"]).toBe("no-store");
+  expect(Object.keys(await given.json())).toEqual(["search", "download"]);
 });

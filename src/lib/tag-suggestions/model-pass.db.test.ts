@@ -3,13 +3,15 @@
 // list, the newest first and at most the limit; an answered list not asked
 // about again; a question answered with an error that does not stop the next
 // one, and two in a row that do; every other failure that ends the pass
-// without a record; and after a download only the lists with new transactions.
+// without a record; after a download only the lists with new transactions; and
+// a search in a chosen period, which asks again about every list, leaves a
+// rejected group alone, and whose state ends with it, whatever ends it.
 
 import { APIConnectionError } from "@anthropic-ai/sdk";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   tagModelAttempts,
@@ -35,9 +37,17 @@ import {
   runScheduledTagModelPass,
   runTagModelNow,
   runTagModelPass,
+  runTagSearch,
   type TagModelPassOptions,
 } from "@/lib/tag-suggestions/model-pass";
 import { readTagQuestionRows, readTagsWithUses } from "@/lib/tag-suggestions/model-queries";
+import { rejectTagProposal } from "@/lib/tag-suggestions/proposal-write";
+import {
+  openTagDownload,
+  openTagSearch,
+  type TagJob,
+  tagJobStates,
+} from "@/lib/tag-suggestions/search-state";
 
 import { startFakeModelServer } from "../../../e2e/fake-model-server";
 
@@ -50,6 +60,8 @@ const PERIOD = { from: "2026-03-01", to: "2026-05-29" };
 let accountId: AccountId;
 
 beforeEach(async () => {
+  // The registry of the jobs lives on globalThis: each test starts empty.
+  (globalThis as { __knTagJobs?: Map<unknown, unknown> }).__knTagJobs?.clear();
   await truncateTables(pool);
   accountId = await insertAccount(db);
 });
@@ -416,6 +428,24 @@ describe("runTagModelPass", () => {
   });
 });
 
+/** The job of a download, as the app opens it. */
+function downloadJob(): TagJob {
+  const jobs: TagJob[] = [];
+  openTagDownload(PERIOD, (job) => jobs.push(job));
+  return jobs[0];
+}
+
+/** The job of a search, or an error when one runs already. */
+function searchJob(): TagJob {
+  const jobs: TagJob[] = [];
+  if (!openTagSearch(PERIOD, Date.now(), (job) => jobs.push(job))) {
+    throw new Error("A search runs already.");
+  }
+  return jobs[0];
+}
+
+const states = () => tagJobStates(Date.now());
+
 describe("runTagModelNow", () => {
   it("asks only about the lists with a new transaction, at most 5 without a pause", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -427,7 +457,7 @@ describe("runTagModelNow", () => {
     // Lists 0–29, 20–49, 40–69 and 60–89, none asked about before.
     const ids = await insertMany(90);
     const client = new FakeClient();
-    expect(await runTagModelNow(db, [ids[5], ids[65]], options(client, more))).toMatchObject({
+    expect(await runTagModelNow(db, downloadJob(), [ids[5], ids[65]], options(client, more))).toMatchObject({
       questions: 3,
     });
     expect(client.asked).toEqual([
@@ -440,13 +470,103 @@ describe("runTagModelNow", () => {
         "Tags from the model after a download: questions=3 suggested=0 proposals=0 extended=0 dropped=0 invalid_answer=0 failed=0",
       ],
     ]);
+    expect(states().download).toMatchObject({ state: "finished", counts: { questions: 3 } });
 
     await db.delete(tagModelAttempts);
     // Two for each day: 180 transactions in 9 lists.
     const second = await insertMany(90);
     const limited = new FakeClient();
-    expect(await runTagModelNow(db, second, options(limited, more))).toMatchObject({ questions: 5 });
+    expect(await runTagModelNow(db, downloadJob(), second, options(limited, more))).toMatchObject({ questions: 5 });
     log.mockRestore();
+  });
+});
+
+describe("runTagSearch", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("asks again about answered lists, all of them without a pause, and shows its progress", async () => {
+    // Lists 0–29, 20–49, …, more than a pass of the scheduler asks about.
+    await insertMany(90);
+    for (let round = 1; round < 5; round += 1) {
+      await insertMany(90);
+    }
+    await db.insert(tagModelAttempts).select(
+      db
+        .select({ transactionId: transactions.id, askedAt: sql<Date>`now()`.as("asked_at") })
+        .from(transactions),
+    );
+    expect(await runTagModelPass(db, options(new FakeClient()))).toEqual(NOTHING);
+
+    const client = new FakeClient();
+    const seen: unknown[] = [];
+    const wait = async (ms: number) => {
+      expect(ms).toBe(0);
+      seen.push(states().search);
+    };
+    expect(await runTagSearch(db, searchJob(), options(client, { wait }))).toEqual({
+      ...NOTHING,
+      questions: 22,
+    });
+    expect(client.asked).toHaveLength(22);
+    expect(seen).toHaveLength(21);
+    expect(seen[0]).toEqual({ state: "running", period: PERIOD, done: 1, total: 22 });
+    expect(seen[20]).toEqual({ state: "running", period: PERIOD, done: 21, total: 22 });
+    expect(states().search).toEqual({
+      state: "finished",
+      period: PERIOD,
+      counts: { questions: 22, suggested: 0, proposals: 0, extended: 0, failed: 0 },
+    });
+  });
+
+  it("leaves a rejected group alone, which it asks about again", async () => {
+    const ids = await insertMany(4);
+    await runTagSearch(db, searchJob(), options(new FakeClient(["all"])));
+    expect(states().search).toMatchObject({ state: "finished", counts: { proposals: 1 } });
+    const [{ id }] = await db.select({ id: tagProposals.id }).from(tagProposals);
+    expect(await rejectTagProposal(db, { proposalId: id, shown: ids })).toMatchObject({ ok: true });
+
+    const client = new FakeClient(["all"]);
+    expect(await runTagSearch(db, searchJob(), options(client))).toEqual({
+      ...NOTHING,
+      questions: 1,
+      dropped: 1,
+    });
+    expect(client.asked).toHaveLength(1);
+    expect(await db.select({ status: tagProposals.status }).from(tagProposals)).toEqual([
+      { status: "rejected" },
+    ]);
+  });
+
+  it("ends its state with a code after an error, a deadline and a failed read, and lets the next one start", async () => {
+    await insertMany(45);
+    const failed = (code: unknown) => ({ state: "failed", period: PERIOD, code });
+
+    await runTagSearch(db, searchJob(), options(new FakeClient(["none", "unreachable"])));
+    expect(states().search).toEqual(failed("model-unavailable"));
+
+    // The deadline passes while a question waits for its answer.
+    const hanging: ModelClient = {
+      async *streamTurn({ signal }: ModelTurnRequest): AsyncGenerator<ModelTurnEvent> {
+        await new Promise((_, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        });
+      },
+    };
+    await runTagSearch(db, searchJob(), options(hanging, { signal: AbortSignal.timeout(50) }));
+    expect(states().search).toEqual(failed("aborted"));
+
+    const closed = new pg.Pool({ connectionString: testDatabaseUrl(), max: 1 });
+    await closed.end();
+    await runTagSearch(drizzle({ client: closed }), searchJob(), options(new FakeClient()));
+    expect(states().search).toEqual(failed(expect.stringMatching(/^failed:\w+$/)));
+
+    await runTagSearch(db, searchJob(), options(new FakeClient()));
+    expect(states().search).toMatchObject({ state: "finished" });
   });
 });
 

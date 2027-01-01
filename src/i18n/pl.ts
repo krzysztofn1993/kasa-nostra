@@ -1300,6 +1300,65 @@ export const tagProposalTexts = {
   nothingTicked: "Zaznacz co najmniej jedną transakcję albo odrzuć całą kartę.",
 } as const;
 
+/**
+ * The card "Szukaj w okresie" of the page "Propozycje tagów": the model asked
+ * about tags in a period the user chose, how far it is and how it ended. A
+ * sentence about a search follows its period: "01.07.2025–31.07.2025: …".
+ */
+export const tagSearchTexts = {
+  title: "Szukaj w okresie",
+  description:
+    "Model lokalny sam sprawdza ostatnie 90 dni. Tu poprosisz go o inny okres, najwyżej 12 miesięcy naraz. Odrzucone grupy nie wrócą.",
+  from: "Od",
+  to: "Do",
+  submit: "Szukaj",
+  searching: "Szukanie…",
+  loading: "Ładowanie szukania w okresie",
+  started: "Rozpoczęto szukanie. Postęp widać na tej stronie.",
+  /** While the search runs. */
+  running: "model lokalny szuka transakcji z jednego wydarzenia.",
+  /** How far it is; the model gets the period in fragments of a few dozen transactions. */
+  progress: (done: number, total: number) => `Sprawdzono ${done} z ${fragmentsOf(total)}.`,
+  mayLeave: "Możesz zamknąć tę stronę, szukanie potrwa dalej.",
+  /** While the model checks the new transactions of "Pobierz teraz". */
+  download: "Model lokalny sprawdza teraz, czy nowo pobrane transakcje pasują do jakiegoś tagu.",
+  /** How a search ended. */
+  nothingToCheck: "w tym okresie nie ma transakcji do sprawdzenia.",
+  finished: "szukanie zakończone.",
+  nothingFound: "Model nie znalazł nic nowego.",
+  proposals: (count: number) => `Nowe propozycje tagów: ${count}.`,
+  extended: "Do czekających propozycji doszły transakcje.",
+  suggested: (count: number) => `Nowe podpowiedzi istniejących tagów: ${count}.`,
+  unanswered: (failed: number, total: number) =>
+    `Model nie odpowiedział dla ${failed} z ${fragmentsOf(total)}. Wyszukaj ten okres jeszcze raz, żeby je sprawdzić.`,
+  /** Why it stopped early, by the code of the pass; `other` for any other code. */
+  stopped: {
+    aborted: "szukanie trwało ponad 30 minut i zostało przerwane. Wybierz krótszy okres.",
+    "model-busy": "szukanie przerwano, bo model lokalny był zbyt długo zajęty. Spróbuj później.",
+    "model-unavailable":
+      "szukanie przerwano, bo model lokalny nie odpowiada. Sprawdź, czy jego komputer jest włączony.",
+    other: "szukanie przerwał błąd. Spróbuj jeszcze raz.",
+  },
+  /** After a search that stopped early: what it found before is kept. */
+  keptSoFar: "Jeśli model zdążył coś znaleźć, jest to już na kartach poniżej.",
+  /** When the page can no longer tell whether the search runs. */
+  lost: "Nie udało się sprawdzić, czy szukanie jeszcze trwa. Odśwież stronę.",
+  modelOff:
+    "Szukanie jest niedostępne, bo model lokalny jest wyłączony albo źle ustawiony. Jego stan pokazuje strona „Reguły”.",
+  /** Why no search started. */
+  dateMissing: { from: "Podaj pierwszy dzień okresu.", to: "Podaj ostatni dzień okresu." },
+  datesReversed: "Ostatni dzień okresu nie może być wcześniejszy niż pierwszy.",
+  periodTooLong: (months: number) =>
+    `Okres może mieć najwyżej ${months} miesięcy. Wybierz wcześniejszy ostatni dzień.`,
+  alreadyRunning: "Szukanie już trwa. Poczekaj, aż się skończy.",
+  startFailed: "Nie udało się rozpocząć szukania. Spróbuj jeszcze raz.",
+} as const;
+
+/** "1 fragmentu okresu", "12 fragmentów okresu", after "z". */
+function fragmentsOf(total: number): string {
+  return `${total} ${total === 1 ? "fragmentu" : "fragmentów"} okresu`;
+}
+
 /** The change of the tags of many chosen transactions: its link on the bar of the list and its page. */
 export const bulkTagsTexts = {
   link: "Tagi…",

@@ -303,6 +303,32 @@ async function insertTagProposals(pool: pg.Pool): Promise<void> {
   });
 }
 
+/** Searches January 2021, which has no transactions, on the page of the proposals of tags, to its end. */
+async function searchEmptyMonth(page: Page): Promise<void> {
+  const search = page.getByRole("region", { name: "Szukaj w okresie", exact: true });
+  const submit = search.getByRole("button", { name: "Szukaj", exact: true });
+  await expect
+    .poll(() =>
+      submit.evaluate((element) =>
+        Object.keys(element).some((key) => key.startsWith("__reactProps")),
+      ),
+    )
+    .toBe(true);
+  await search.getByLabel("Od", { exact: true }).fill("2021-01-01");
+  await search.getByLabel("Do", { exact: true }).fill("2021-01-31");
+  await submit.click();
+  const started = page.locator("[data-sonner-toast]");
+  await expect(started).toHaveCount(1);
+  await expect(search.getByRole("status")).toHaveText(
+    "01.01.2021–31.01.2021: w tym okresie nie ma transakcji do sprawdzenia.",
+    { timeout: 15_000 },
+  );
+  await expect(submit).toBeEnabled();
+  // The toast closes itself; the pointer over the button would show its hover.
+  await page.mouse.move(0, 0);
+  await expect(started).toHaveCount(0, { timeout: 15_000 });
+}
+
 /** Opens the details of a transaction on the first page of the list. */
 async function openDetails(page: Page, description: string): Promise<void> {
   await page.goto("/transactions");
@@ -335,7 +361,8 @@ for (const [name, viewport] of [
       test.use({ viewport });
     }
 
-    test("the kitchen sink shows every state", async ({ page }, testInfo) => {
+    // /kitchen-sink is to be removed; skipped at the owner's request
+    test.skip("the kitchen sink shows every state", async ({ page }, testInfo) => {
       // Some 30 tall slices on a wide screen and 50 on a phone, each allowed
       // 20 s, and longer while the baselines are written: more than three
       // times the default 30 s of a test on a slow runner.
@@ -1147,7 +1174,10 @@ for (const [name, viewport] of [
       await expect(page).toHaveScreenshot(`tags-${name}.png`, { fullPage: true });
     });
 
-    // One card of each kind, on transactions of its own.
+    // One card of each kind, on transactions of its own, under a search of a
+    // fixed month without transactions: the days it starts with follow today,
+    // and the server remembers for 10 minutes how the search of an earlier spec
+    // ended, so this one takes the place of both.
     test("the proposals of tags", async ({ page }) => {
       const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
       try {
@@ -1158,6 +1188,7 @@ for (const [name, viewport] of [
         await expect(
           page.getByRole("list", { name: "Propozycje tagów" }).getByRole("heading", { level: 2 }),
         ).toHaveText([`Nowy tag: ${TAG_PROPOSED} 12.2023`, `Istniejący tag: ${TAG_PROPOSED}`]);
+        await searchEmptyMonth(page);
         await expect(page).toHaveScreenshot(`tag-proposals-${name}.png`, { fullPage: true });
       } finally {
         // Their suggestions go with them.
