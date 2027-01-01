@@ -1097,8 +1097,20 @@ describe("the entries of tags", () => {
       { added: [tagId], removed: [] },
       { added: [], removed: [tagId] },
       { added: [tagId], removed: [otherTagId] },
+      { added: [tagId], removed: [], suggestion: { source: "exact_history" } },
+      { added: [tagId], removed: [], suggestion: { source: "model" } },
     ]) {
       expect(parseHistoryDetails("transaction_tags_changed", details)).toEqual(details);
+    }
+    // The source alone, and only one of a tag.
+    for (const suggestion of [{ source: "description_rule" }, { source: "model", name: "x" }]) {
+      expect(() =>
+        parseHistoryDetails("transaction_tags_changed", {
+          added: [tagId],
+          removed: [],
+          suggestion,
+        }),
+      ).toThrow("suggestion");
     }
     expect(() =>
       parseHistoryDetails("transaction_tags_changed", { added: [], removed: [] }),

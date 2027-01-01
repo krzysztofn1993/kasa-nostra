@@ -10,6 +10,9 @@ import {
   categorySuggestions,
   legacyTransactionSources,
   possibleDuplicates,
+  tagProposalItems,
+  tagProposals,
+  tagSuggestions,
   transactionBankSources,
   transactionParts,
   transactions,
@@ -203,6 +206,8 @@ describe("listTransactions", () => {
         version,
         quickApproval: null,
         tags: [],
+        tagSuggestions: [],
+        tagProposal: null,
       },
     ]);
   });
@@ -243,6 +248,47 @@ describe("listTransactions", () => {
       [none, []],
       [one, [{ id: trip, name: "zlot", color: "tag_2" }]],
     ]);
+  });
+
+  it("gives each row its own pending suggestions of tags, in Polish order, without the rejected ones", async () => {
+    const account = await insertAccount(db);
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const ids: TransactionId[] = [];
+    for (const bookingDate of ["2026-04-03", "2026-04-02", "2026-04-01"]) {
+      ids.push(await insertTransaction(account, category, { bookingDate, amountMinor: -100n }));
+    }
+    const [two, rejectedOnly, one] = ids;
+    const trip = await insertTag(db, "zlot", "tag_2");
+    const lodz = await insertTag(db, "łódź", "tag_5");
+    await db.insert(tagSuggestions).values([
+      { transactionId: two, tagId: trip, source: "model", status: "pending" },
+      { transactionId: two, tagId: lodz, source: "similar_history", status: "pending" },
+      {
+        transactionId: rejectedOnly,
+        tagId: trip,
+        source: "exact_history",
+        status: "rejected",
+        decidedAt: new Date(),
+      },
+      { transactionId: one, tagId: trip, source: "exact_history", status: "pending" },
+    ]);
+
+    const { items } = await listTransactions(db, {}, 1);
+    const tripTag = { id: trip, name: "zlot", color: "tag_2" };
+    expect(items.map((item) => [item.id, item.tagSuggestions])).toEqual([
+      [
+        two,
+        [
+          { tag: { id: lodz, name: "łódź", color: "tag_5" }, source: "similar_history" },
+          { tag: tripTag, source: "model" },
+        ],
+      ],
+      [rejectedOnly, []],
+      [one, [{ tag: tripTag, source: "exact_history" }]],
+    ]);
+    // A suggested tag is not on the transaction, so its filter does not list it.
+    expect(items.map((item) => item.tags)).toEqual([[], [], []]);
+    expect((await listTransactions(db, { tags: [trip] }, 1)).total).toBe(0);
   });
 
   it("offers a quick approval only to an unclassified row and a review row of one part", async () => {
@@ -1284,10 +1330,21 @@ describe("getTransaction", () => {
     await db.insert(legacyTransactionSources).values({ transactionId: id, sourceKind: "bank_api" });
     const trip = await insertTag(db, "wyjazd A", "tag_2");
     const repair = await insertTag(db, "remont", "tag_5");
-    await insertTag(db, "na żadnej transakcji");
+    const suggested = await insertTag(db, "na żadnej transakcji");
+    const rejected = await insertTag(db, "odrzucony", "tag_3");
     await db.insert(transactionTags).values([
       { transactionId: id, tagId: trip },
       { transactionId: id, tagId: repair },
+    ]);
+    await db.insert(tagSuggestions).values([
+      { transactionId: id, tagId: suggested, source: "exact_history", status: "pending" },
+      {
+        transactionId: id,
+        tagId: rejected,
+        source: "exact_history",
+        status: "rejected",
+        decidedAt: new Date(),
+      },
     ]);
 
     expect(await getTransaction(db, id)).toEqual({
@@ -1360,7 +1417,46 @@ describe("getTransaction", () => {
         { id: repair, name: "remont", color: "tag_5" },
         { id: trip, name: "wyjazd A", color: "tag_2" },
       ],
+      tagSuggestions: [
+        {
+          tag: { id: suggested, name: "na żadnej transakcji", color: "tag_1" },
+          source: "exact_history",
+        },
+      ],
+      tagProposal: null,
     });
+  });
+
+  it("gives each row and the details the pending proposal of a tag it is on, not a decided one", async () => {
+    const account = await insertAccount(db);
+    const category = await insertCategory({ name: "Kategoria A", kind: "expense" });
+    const ids: TransactionId[] = [];
+    for (const bookingDate of ["2026-04-03", "2026-04-02", "2026-04-01"]) {
+      ids.push(await insertTransaction(account, category, { bookingDate, amountMinor: -100n }));
+    }
+    const [waiting, rejected, none] = ids;
+    const [pending, decided] = await db
+      .insert(tagProposals)
+      .values([
+        { name: "wyprawa 04.2026" },
+        { name: "remont 04.2026", status: "rejected", decidedAt: new Date() },
+      ])
+      .returning({ id: tagProposals.id });
+    await db.insert(tagProposalItems).values([
+      { proposalId: decided.id, transactionId: waiting },
+      { proposalId: pending.id, transactionId: waiting },
+      { proposalId: decided.id, transactionId: rejected },
+    ]);
+
+    const mark = { id: pending.id, name: "wyprawa 04.2026" };
+    const { items } = await listTransactions(db, {}, 1);
+    expect(items.map((item) => [item.id, item.tagProposal])).toEqual([
+      [waiting, mark],
+      [rejected, null],
+      [none, null],
+    ]);
+    expect((await getTransaction(db, waiting))?.tagProposal).toEqual(mark);
+    expect((await getTransaction(db, rejected))?.tagProposal).toBeNull();
   });
 
   it("gives null dates, scope and source kind for a bare transaction without a trace", async () => {
@@ -1382,6 +1478,8 @@ describe("getTransaction", () => {
       state: "unclassified",
       parts: [],
       tags: [],
+      tagSuggestions: [],
+      tagProposal: null,
     });
   });
 

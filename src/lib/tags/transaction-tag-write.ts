@@ -14,28 +14,44 @@
 // `src/lib/transactions/transaction-version-write.ts`). So no write here
 // calls `touchTransaction` or runs the suggestions of categories.
 //
+// The suggestions of tags follow every change here (`settle-write.ts` in
+// `src/lib/tag-suggestions/`): a tag put on ends its suggestion or rejection
+// for the transaction, and a tag taken off leaves a rejection, so it is not
+// suggested straight back.
+//
 // Locks, in the order of `tag-write.ts`: the transactions (`FOR NO KEY
 // UPDATE`, by ascending ID), the advisory lock of the catalogue of tags when a
 // new name is given, then the tags (`FOR KEY SHARE`, by ascending ID), before
 // any row of `transaction_tags`, also to take a tag off, so that this and the
-// deletion of the tag wait for each other in one order.
+// deletion of the tag wait for each other in one order. The rows of
+// `tag_suggestions` come after those of `transaction_tags`, and the proposals
+// of new tags (`tag_proposals` and their items) last.
 //
 // Takes the database handle as a parameter and is loaded by the database
 // tests, so it imports only packages and relative `.ts` paths.
 
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
-import { tags, transactions, transactionTags } from "../db/schema.ts";
+import { transactions, transactionTags } from "../db/schema.ts";
 import type { DbTransaction } from "../db/transaction.ts";
 import { uuidIn } from "../db/uuid-any.ts";
-import type { HistoryDetails, NewHistoryEntry } from "../history/entries.ts";
-import { appendHistoryEntries, appendHistoryEntry, newHistoryBatchId } from "../history/write.ts";
+import type { NewHistoryEntry } from "../history/entries.ts";
+import { appendHistoryEntries, newHistoryBatchId } from "../history/write.ts";
 import type { TagId, TransactionId } from "../ids.ts";
+import { readTagSuggestions, type TagSuggestionMark } from "../tag-suggestions/queries.ts";
+import { settleTagsAdded, settleTagsRemoved, type TagLink } from "../tag-suggestions/settle-write.ts";
+import type { TagSuggestionSource } from "../tag-suggestions/sources.ts";
 import { lockSelection } from "../transactions/lock-selection.ts";
 import type { MoveSelection } from "../transactions/move-selection.ts";
 import { type BulkTagChange, TAG_CHANGE_LIMIT } from "./bulk-tags.ts";
-import { lockTagsOfTransaction, readTransactionTags, type TagSummary } from "./queries.ts";
+import {
+  lockTags,
+  lockTagsOfTransaction,
+  readTransactionTags,
+  tagIdsOfNames,
+  type TagSummary,
+} from "./queries.ts";
 import { checkTagName, tagNameKey, type TagNameProblem } from "./tag-name.ts";
 import { ensureTagInTx, lockTagCatalogue } from "./tag-write.ts";
 
@@ -45,6 +61,8 @@ export type TransactionTagResult<Refusal extends string = never> =
       changed: boolean;
       /** The tags of the transaction after the write, in Polish order. */
       tags: TagSummary[];
+      /** Its pending suggestions of tags after the write, in Polish order. */
+      suggestions: TagSuggestionMark[];
     }
   | { ok: false; reason: "transaction-not-found" | "tag-not-found" | Refusal };
 
@@ -67,34 +85,20 @@ async function lockTransactionRow(tx: DbTransaction, id: TransactionId): Promise
   return rows.length > 0;
 }
 
-/** Locks the tags `ids` by ascending ID and gives those that are there. */
-async function lockTags(tx: DbTransaction, ids: readonly TagId[]): Promise<TagId[]> {
-  const rows = await tx
-    .select({ id: tags.id })
-    .from(tags)
-    .where(uuidIn(tags.id, ids))
-    .orderBy(asc(tags.id))
-    .for("key share");
-  return rows.map((row) => row.id);
-}
-
-/** Appends the entry of one transaction and gives its tags after the write. */
-async function recordOne(
+/** The result of a write about one transaction, with its tags and suggestions after it. */
+async function resultOfOne(
   tx: DbTransaction,
   transactionId: TransactionId,
-  details: HistoryDetails<"transaction_tags_changed">,
+  changed: boolean,
 ): Promise<Extract<TransactionTagResult, { ok: true }>> {
-  const changed = details.added.length + details.removed.length > 0;
-  if (changed) {
-    await appendHistoryEntry(tx, {
-      kind: "transaction_tags_changed",
-      source: "manual",
-      transactionId,
-      details,
-    });
-  }
   const after = await readTransactionTags(tx, [transactionId]);
-  return { ok: true, changed, tags: after.get(transactionId) ?? [] };
+  const suggestions = await readTagSuggestions(tx, [transactionId]);
+  return {
+    ok: true,
+    changed,
+    tags: after.get(transactionId) ?? [],
+    suggestions: suggestions.get(transactionId) ?? [],
+  };
 }
 
 /**
@@ -123,12 +127,8 @@ export async function addTransactionTag(
     } else {
       tagId = (await ensureTagInTx(tx, chosen.name)).id;
     }
-    const added = await tx
-      .insert(transactionTags)
-      .values({ transactionId, tagId })
-      .onConflictDoNothing()
-      .returning({ tagId: transactionTags.tagId });
-    return recordOne(tx, transactionId, { added: added.map((row) => row.tagId), removed: [] });
+    const changed = await putTagsOnInTx(tx, { transactionIds: [transactionId], tagIds: [tagId] });
+    return resultOfOne(tx, transactionId, changed.length > 0);
   });
 }
 
@@ -148,13 +148,8 @@ export async function removeTransactionTag(
     if ((await lockTags(tx, [tagId])).length === 0) {
       return { ok: false, reason: "tag-not-found" };
     }
-    const removed = await tx
-      .delete(transactionTags)
-      .where(
-        and(eq(transactionTags.transactionId, transactionId), eq(transactionTags.tagId, tagId)),
-      )
-      .returning({ tagId: transactionTags.tagId });
-    return recordOne(tx, transactionId, { added: [], removed: removed.map((row) => row.tagId) });
+    const changed = await takeTagsOffInTx(tx, [transactionId], [tagId]);
+    return resultOfOne(tx, transactionId, changed.length > 0);
   });
 }
 
@@ -221,11 +216,7 @@ async function lockChosenTags(
     // The advisory lock comes before the row of any tag, and the tags the names
     // stand for are locked together with the chosen ones, in one order.
     await lockTagCatalogue(tx);
-    const named = await tx
-      .select({ id: tags.id })
-      .from(tags)
-      .where(inArray(tags.nameKey, names.map(tagNameKey)));
-    known = [...new Set([...tagIds, ...named.map((row) => row.id)])];
+    known = [...new Set([...tagIds, ...(await tagIdsOfNames(tx, names))])];
   }
   const locked = new Set(await lockTags(tx, known));
   if (!tagIds.every((id) => locked.has(id))) {
@@ -243,7 +234,7 @@ async function insertLinks(
   tx: DbTransaction,
   ids: readonly TransactionId[],
   tagIds: readonly TagId[],
-): Promise<{ transactionId: TransactionId; tagId: TagId }[]> {
+): Promise<TagLink[]> {
   // Two parameters however many links there are: `values` would send two for each.
   return tx
     .insert(transactionTags)
@@ -261,11 +252,104 @@ async function deleteLinks(
   tx: DbTransaction,
   ids: readonly TransactionId[],
   tagIds: readonly TagId[],
-): Promise<{ transactionId: TransactionId; tagId: TagId }[]> {
+): Promise<TagLink[]> {
   return tx
     .delete(transactionTags)
     .where(and(uuidIn(transactionTags.transactionId, ids), uuidIn(transactionTags.tagId, tagIds)))
     .returning({ transactionId: transactionTags.transactionId, tagId: transactionTags.tagId });
+}
+
+/** The tags of each transaction among the links, by ascending ID. */
+function tagsByTransaction(links: readonly TagLink[]): Map<TransactionId, TagId[]> {
+  const byTransaction = new Map<TransactionId, TagId[]>();
+  for (const { transactionId, tagId } of links) {
+    const own = byTransaction.get(transactionId);
+    if (own === undefined) {
+      byTransaction.set(transactionId, [tagId]);
+    } else {
+      own.push(tagId);
+    }
+  }
+  for (const own of byTransaction.values()) {
+    own.sort();
+  }
+  return byTransaction;
+}
+
+export type PutTagsOnInput = {
+  transactionIds: readonly TransactionId[];
+  tagIds: readonly TagId[];
+  /**
+   * For tags accepted from suggestions: where the suggestion of each
+   * transaction came from, kept in its entry.
+   */
+  sources?: ReadonlyMap<TransactionId, TagSuggestionSource>;
+};
+
+/**
+ * Puts every tag of `tagIds` on every transaction of `transactionIds`, inside
+ * a write that has locked both, and gives the transactions whose tags changed,
+ * in the order given. Each of them gets one entry with only the tags it did
+ * not have, in one batch when there are two or more, and the suggestions of
+ * the tags put on end.
+ */
+export async function putTagsOnInTx(
+  tx: DbTransaction,
+  { transactionIds, tagIds, sources }: PutTagsOnInput,
+): Promise<TransactionId[]> {
+  const links = await insertLinks(tx, transactionIds, tagIds);
+  const added = tagsByTransaction(links);
+  const changedIds = transactionIds.filter((id) => added.has(id));
+  const batchId = changedIds.length > 1 ? await newHistoryBatchId(tx) : null;
+  await appendHistoryEntries(
+    tx,
+    changedIds.map((transactionId): NewHistoryEntry => {
+      const source = sources?.get(transactionId);
+      return {
+        kind: "transaction_tags_changed",
+        source: "manual",
+        transactionId,
+        batchId,
+        details: {
+          added: added.get(transactionId) ?? [],
+          removed: [],
+          ...(source === undefined ? {} : { suggestion: { source } }),
+        },
+      };
+    }),
+  );
+  await settleTagsAdded(tx, links);
+  return changedIds;
+}
+
+/**
+ * Takes every tag of `tagIds` off every transaction of `transactionIds`, both
+ * locked, with entries as `putTagsOnInTx` gives them, and keeps each tag taken
+ * off as rejected for its transaction. Gives the transactions that changed.
+ */
+async function takeTagsOffInTx(
+  tx: DbTransaction,
+  transactionIds: readonly TransactionId[],
+  tagIds: readonly TagId[],
+): Promise<TransactionId[]> {
+  const links = await deleteLinks(tx, transactionIds, tagIds);
+  const removed = tagsByTransaction(links);
+  const changedIds = transactionIds.filter((id) => removed.has(id));
+  const batchId = changedIds.length > 1 ? await newHistoryBatchId(tx) : null;
+  await appendHistoryEntries(
+    tx,
+    changedIds.map(
+      (transactionId): NewHistoryEntry => ({
+        kind: "transaction_tags_changed",
+        source: "manual",
+        transactionId,
+        batchId,
+        details: { added: [], removed: removed.get(transactionId) ?? [] },
+      }),
+    ),
+  );
+  await settleTagsRemoved(tx, links);
+  return changedIds;
 }
 
 /**
@@ -309,27 +393,10 @@ export async function changeTagsOfTransactions(
       return { ok: false, reason: "tag-not-found" };
     }
 
-    const links =
-      change === "add" ? await insertLinks(tx, ids, chosen) : await deleteLinks(tx, ids, chosen);
-    const byTransaction = new Map<TransactionId, TagId[]>();
-    for (const { transactionId, tagId } of links) {
-      byTransaction.set(transactionId, [...(byTransaction.get(transactionId) ?? []), tagId]);
-    }
-    const changedIds = ids.filter((id) => byTransaction.has(id));
-    const batchId = changedIds.length > 1 ? await newHistoryBatchId(tx) : null;
-    await appendHistoryEntries(
-      tx,
-      changedIds.map((transactionId): NewHistoryEntry => {
-        const own = (byTransaction.get(transactionId) ?? []).sort();
-        return {
-          kind: "transaction_tags_changed",
-          source: "manual",
-          transactionId,
-          batchId,
-          details: change === "add" ? { added: own, removed: [] } : { added: [], removed: own },
-        };
-      }),
-    );
+    const changedIds =
+      change === "add"
+        ? await putTagsOnInTx(tx, { transactionIds: ids, tagIds: chosen })
+        : await takeTagsOffInTx(tx, ids, chosen);
     return { ok: true, changed: changedIds.length, unchanged: ids.length - changedIds.length };
   });
 }

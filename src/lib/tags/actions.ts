@@ -13,7 +13,10 @@
 // taking them off, which goes back to the list with its filters in the same
 // way. Each takes the session first, then the form parsed, the database, the
 // write and a Polish message. A write that changed something refreshes every
-// page, since the tags show on the list and in the history.
+// page, since the tags show on the list and in the history. One that changed
+// the tags of transactions first runs the suggestions of the changed tags for
+// every transaction (`suggestTags`), since the history learns from them; that
+// run never changes the outcome of the write.
 //
 // The ID of the transaction or of the tag is bound by the form; like every
 // other argument it comes from the browser and is parsed here. Nothing from
@@ -31,9 +34,10 @@ import { verifySession } from "@/lib/auth/dal";
 import { getDb } from "@/lib/db/client";
 import { TagIdSchema, TransactionIdSchema } from "@/lib/ids";
 import { setRedirectNotice } from "@/lib/redirect-notice-server";
+import { suggestTags } from "@/lib/tag-suggestions/run";
 import { BULK_TAG_CHANGES } from "@/lib/tags/bulk-tags";
 import { TAG_COLORS } from "@/lib/tags/colors";
-import { getTag } from "@/lib/tags/queries";
+import { getTag, tagIdsOfNames } from "@/lib/tags/queries";
 import {
   type BulkTagsActionState,
   bulkTagsErrorState,
@@ -106,17 +110,21 @@ export async function addTransactionTagAction(
   if (!result.ok) {
     return transactionTagsErrorState(result.reason);
   }
-  if (result.changed) {
-    refreshPages();
-  }
-  // The name as the tag has it: a typed one may differ in case or diacritics.
+  // The tag as it is now: a typed name may differ in case or diacritics.
   const added = result.tags.find((each) =>
     "id" in tag ? each.id === tag.id : tagNameKey(each.name) === tagNameKey(tag.name),
   );
+  if (result.changed) {
+    if (added !== undefined) {
+      await suggestTags(db.db, { scope: "all", tagIds: [added.id] }, "tags_changed");
+    }
+    refreshPages();
+  }
   return transactionTagsSavedState("add", {
     name: added?.name ?? name ?? "",
     changed: result.changed,
     tags: result.tags,
+    suggestions: result.suggestions,
   });
 }
 
@@ -156,12 +164,14 @@ export async function removeTransactionTagAction(
     return transactionTagsErrorState(result.reason);
   }
   if (result.changed) {
+    await suggestTags(db.db, { scope: "all", tagIds: [tagId] }, "tags_changed");
     refreshPages();
   }
   return transactionTagsSavedState("remove", {
     name: tag?.name ?? "",
     changed: result.changed,
     tags: result.tags,
+    suggestions: result.suggestions,
   });
 }
 
@@ -380,6 +390,17 @@ export async function changeTransactionTagsAction(
     return bulkTagsErrorState(result.reason);
   }
   if (result.changed > 0) {
+    // The new names are those of tags since the write; a read of them that
+    // fails leaves these tags to the next run.
+    const named =
+      newNames.length === 0
+        ? []
+        : await tryWrite(() => tagIdsOfNames(db.db, newNames), "Reading the changed tags failed:");
+    await suggestTags(
+      db.db,
+      { scope: "all", tagIds: [...new Set([...tagIds, ...(named ?? [])])] },
+      "tags_changed",
+    );
     refreshPages();
   }
   await setRedirectNotice({

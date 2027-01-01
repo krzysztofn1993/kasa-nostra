@@ -11,14 +11,18 @@ import {
   bankHeldRecords,
   bankSyncRuns,
   classificationRules,
+  tagProposalItems,
+  tagProposals,
   transactionBankSources,
   transactions,
 } from "../src/lib/db/schema.ts";
 import { SUCCESS_TOAST_DURATION_MS } from "../src/lib/answer-toast.ts";
 import { fakeTransaction } from "../src/lib/banking/fake-provider.ts";
 import type { BankTransaction } from "../src/lib/banking/provider.ts";
+import { dayInWarsaw } from "../src/lib/dates/day.ts";
 import { expectEscapeTakesBack } from "./delete-question";
 import { e2ePort, fakeBankPort } from "./e2e-env";
+import { FAKE_TAG_NAME } from "./fake-model-server";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 import { expectRedirectToast, expectToast, toast } from "./toast";
@@ -44,8 +48,10 @@ import { expectRedirectToast, expectToast, toast } from "./toast";
 // also give an operation a suggestion from the approved history of the
 // fixtures; the test of the suggestions counts only on the rule it adds
 // itself, for a description no fixture has, and deletes that rule afterwards
-// (the suggestions go with the transactions). Only correct sign-ins here: the
-// sign-in throttle is shared by the server.
+// (the suggestions go with the transactions). The model is asked about tags
+// after a download only for the last 90 days, so only the test of that gives
+// operations of these days, and its proposal is deleted with them. Only correct
+// sign-ins here: the sign-in throttle is shared by the server.
 
 const BANK = "bank 2";
 /** The account of "bank 2" that the tests download onto "Dom". */
@@ -124,6 +130,7 @@ test.afterEach(async () => {
   // Its parts go with it.
   await db.delete(transactions).where(eq(transactions.description, MANUAL));
   await db.delete(classificationRules).where(like(classificationRules.pattern, `${RULE_TEXT}%`));
+  await db.delete(tagProposals).where(like(tagProposals.name, `${FAKE_TAG_NAME}%`));
 });
 
 async function signIn(page: Page): Promise<void> {
@@ -476,6 +483,44 @@ test("a new operation of the bank gets the suggestion of a rule with the downloa
     `Podpowiedź z reguły: opis zawiera „${RULE_TEXT}” (priorytet 100)`,
   );
   await expect(card).toContainText(`Cel: ${CATEGORY}`);
+});
+
+test("a download asks the model about the tags of the new operations", async ({ page }) => {
+  await signIn(page);
+  const today = dayInWarsaw(new Date());
+  const trip = [1, 2, 3].map((n) => `Wyprawa próbna ${n}`);
+  await bankGives(
+    [...trip, "Pobranie testowe e2e poza wyprawą"].map((description, index) =>
+      fakeTransaction({
+        entryReference: `fake-bank-2-entry-trip-${index + 1}`,
+        bookingDate: today,
+        remittanceInformation: [description],
+      }),
+    ),
+  );
+  await connectBank2(page);
+  await syncNow(
+    page,
+    "Pobrano 4 operacje.",
+    "Pobrano: 4 nowe, 0 już było, 0 do decyzji, 0 pominiętych",
+  );
+  // The question runs after the response: nothing on the page waits for it.
+  const db = drizzle({ client: pool });
+  await expect
+    .poll(
+      async () => {
+        const rows = await db
+          .select({ name: tagProposals.name, description: transactions.description })
+          .from(tagProposalItems)
+          .innerJoin(tagProposals, eq(tagProposals.id, tagProposalItems.proposalId))
+          .innerJoin(transactions, eq(transactions.id, tagProposalItems.transactionId));
+        return rows.map((row) => `${row.name}: ${row.description}`).sort();
+      },
+      { timeout: 30_000 },
+    )
+    .toEqual(
+      trip.map((each) => `${FAKE_TAG_NAME} ${today.slice(5, 7)}.${today.slice(0, 4)}: ${each}`),
+    );
 });
 
 /** The item of "Wymaga uwagi" of the home page for the operations to decide on, if any. */

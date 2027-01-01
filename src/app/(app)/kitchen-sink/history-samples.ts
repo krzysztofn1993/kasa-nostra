@@ -2042,11 +2042,28 @@ const DELETED_TAG_SUBJECT = {
 } as const;
 
 /**
- * The decisions about tags, newest first: a transaction added by hand deleted
- * with its tags, a tag deleted, the tags of a transaction changed, a tag given
+ * The decisions about tags, newest first: a tag accepted from a suggestion, a
+ * transaction added by hand deleted with its tags, a tag deleted, the tags of a transaction changed, a tag given
  * another colour and another name, and one made.
  */
 export const sampleTagHistoryItems: HistoryListItem[] = [
+  {
+    id: tagEntryId(7),
+    batch: null,
+    subjects: [TAG_SUBJECT],
+    recordedAt: new Date("2026-04-07T08:15:00Z"),
+    kind: "transaction_tags_changed",
+    source: "manual",
+    details: { added: [TAG], removed: [], suggestion: { source: "exact_history" } },
+    transactionId: transactionId(51),
+    transaction: {
+      id: transactionId(51),
+      bookingDate: "2026-04-01",
+      amountMinor: -12000n,
+      accountName: "bank 1",
+      currency: "PLN",
+    },
+  },
   {
     id: tagEntryId(6),
     batch: null,

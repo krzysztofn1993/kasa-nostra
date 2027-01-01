@@ -86,6 +86,10 @@ export type CategorySuggestionId = z.infer<typeof CategorySuggestionIdSchema>;
 export const TagIdSchema = z.uuid({ version: "v7" }).brand<"TagId">();
 export type TagId = z.infer<typeof TagIdSchema>;
 
+/** A new tag the model proposed for a group of transactions, waiting for a decision or decided. */
+export const TagProposalIdSchema = z.uuid({ version: "v7" }).brand<"TagProposalId">();
+export type TagProposalId = z.infer<typeof TagProposalIdSchema>;
+
 // The old columns are of type `uuid`, which accepts any 8-4-4-4-12 hex value
 // regardless of version or variant, so old IDs are checked for that form only.
 

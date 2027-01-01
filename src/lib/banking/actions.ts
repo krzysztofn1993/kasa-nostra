@@ -12,10 +12,12 @@
 // download of `sync.ts` or the removal of a connection of `disconnect.ts`, and
 // a state from `action-state.ts`. A download that went through and a decision
 // that added or changed a transaction run the suggestions of categories after
-// their write (`suggestForTransactions`), which never changes its outcome;
-// unless that run failed, the new transactions of a download (at most
-// `MODEL_NOW_LIMIT`) and one added by "Dodaj" then go to the local model,
-// asked after the response (`startModelSuggestions`).
+// their write (`suggestForTransactions`), and those of tags from the history
+// (`suggestTags`), which never change its outcome;
+// unless the run of the categories failed, the new transactions of a download
+// (at most `MODEL_NOW_LIMIT`) and one added by "Dodaj" then go to the local model,
+// asked after the response (`startModelSuggestions`). A download then asks it
+// about tags as well, for the days with new transactions (`startTagModel`).
 //
 // The ID of the connection is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -77,6 +79,8 @@ import {
 import { nextSyncSlot } from "@/lib/banking/schedule";
 import { syncConnection } from "@/lib/banking/sync";
 import { setRedirectNotice } from "@/lib/redirect-notice-server";
+import { startTagModel } from "@/lib/tag-suggestions/model-after";
+import { suggestTags } from "@/lib/tag-suggestions/run";
 
 /** The name of a bank as the list of the intermediary gives it. */
 const BankNameSchema = z.string().trim().min(1).max(200);
@@ -341,12 +345,18 @@ export async function syncBankConnectionNow(connectionId: string): Promise<SyncA
     done.result.outcome === "succeeded"
       ? await suggestForTransactions(db.db, "all", "bank_sync")
       : undefined;
+  if (done.result.outcome === "succeeded") {
+    await suggestTags(db.db, { scope: "all" }, "bank_sync");
+  }
   // The newest new transactions without a suggestion go to the local model,
   // asked after the response.
   const model =
     suggestions !== undefined && !suggestionsFailed(suggestions)
       ? await startModelSuggestions(db.db, done.result.insertedTransactionIds, MODEL_NOW_LIMIT)
       : undefined;
+  if (done.result.outcome === "succeeded") {
+    startTagModel(db.db, done.result.insertedTransactionIds);
+  }
   if (done.result.runId !== undefined) {
     revalidatePath("/", "layout");
   }
@@ -423,9 +433,10 @@ export async function decideBankHeldRecord(
     }
     return heldDecisionErrorState(result.reason);
   }
-  // A transaction added, or changed by the bank, gets its suggestion at once.
+  // A transaction added, or changed by the bank, gets its suggestions at once.
   if (result.transactionId !== undefined && SUGGESTING_DECISIONS.has(decision.data)) {
     const suggestions = await suggestForTransactions(db.db, [result.transactionId], "held_record");
+    await suggestTags(db.db, { scope: [result.transactionId] }, "held_record");
     // A transaction added without a suggestion now goes to the local model,
     // asked after the response; a changed one waits for the scheduler.
     if (decision.data === "add" && !suggestionsFailed(suggestions)) {

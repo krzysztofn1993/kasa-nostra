@@ -14,11 +14,16 @@ import {
   categories,
   classificationRules,
   modelSuggestionAttempts,
+  tagProposalItems,
+  tagProposals,
   tags,
+  tagSuggestions,
   transactionParts,
   transactions,
+  transactionTags,
 } from "../src/lib/db/schema.ts";
-import type { TransactionId } from "../src/lib/ids.ts";
+import { insertTag } from "../src/lib/db/test-rows.ts";
+import type { TagId, TransactionId } from "../src/lib/ids.ts";
 import { password, username } from "./fixtures/test-account";
 import { e2eDatabaseUrl } from "./global-setup";
 import { closeToasts } from "./toast";
@@ -26,35 +31,38 @@ import { descriptionLinks } from "./transaction-list";
 
 // The visual gate of the UI contract: the kitchen sink (every component and
 // state of the views on the theme, made-up data; the states of the chat, of
-// the proposals, of the rules, of the suggestions, of the tags and of their
-// spread also on their own), the chat with an empty conversation, the
-// proposals with none open (no spec leaves one open, so no count is in the
-// menu of any capture), the transaction list (also filtered, filtered by a tag
-// with its sums in two currencies, with tags, the open panel of the tags of a
-// row and the confirmation of a change of the tags of two transactions, and
-// the rows with a pending suggestion and the confirmation of an approval of
-// suggestions on two transactions and a rule the test writes in a month no
-// other spec opens and deletes after), the history (also of one transaction
-// and of one batch), the month overview (with the plan of its month), the
-// budget of a month (also with the editor of its plan open, and with the pool,
-// a root category group and the fixed lists folded), the fixed items (their
-// list with the occurrences of a month, the page of one, and the details of a
-// transaction that paid one), the annual report (with its category matrices
-// unfolded), the accounts (also the forms of a new and of an edited account,
-// and the preview of a merge), the 404 of a transaction, an account, a
-// category, a person and a fixed item, the tags (their list, the spread of
-// their expenses and the page of one), the people and the category tree (also
-// the forms of a new and of an edited category, the labels of one with the
-// preview of a rename, and the previews of a move and of a merge of a
-// category) with the E2E data, on a desktop and on a phone, plus hover and
-// keyboard focus (on the category tree with a folded group), and at the
-// narrowest tablet width (next to the sidebar) the month overview and the
-// parts table of the details; also the form of a new transaction and the
-// details of one added by hand, which the test writes in a month no other spec
-// opens and deletes after. The full-page captures longer than the screen
-// (desktop and tablet) also show the sidebar background down to the bottom of
-// the page. The live toasts of the kitchen sink are shot in the window, on a
-// desktop and on a phone.
+// the proposals, of the rules, of the suggestions, of the tags, of their
+// spread and of the proposals of tags also on their own), the chat with an
+// empty conversation, the proposals with none open (no spec leaves one open,
+// so no count is in the menu of any capture), the transaction list (also
+// filtered, filtered by a tag with its sums in two currencies, with tags, the
+// open panel of the tags of a row and the confirmation of a change of the
+// tags of two transactions, the rows with suggested tags on two transactions
+// the test writes in a month no other spec opens and deletes after, the
+// proposals of tags with a new tag and an existing one on four transactions
+// written and deleted in the same way, and the rows with a pending suggestion
+// and the confirmation of an approval of suggestions on two transactions and a
+// rule the test writes in a month no other spec opens and deletes after), the
+// history (also of one transaction and of one batch), the month overview (with
+// the plan of its month), the budget of a month (also with the editor of its
+// plan open, and with the pool, a root category group and the fixed lists
+// folded), the fixed items (their list with the occurrences of a month, the
+// page of one, and the details of a transaction that paid one), the annual
+// report (with its category matrices unfolded), the accounts (also the forms
+// of a new and of an edited account, and the preview of a merge), the 404 of a
+// transaction, an account, a category, a person and a fixed item, the tags
+// (their list, the spread of their expenses, the page of the proposals of tags
+// and the page of one), the people and the category tree (also the forms of a
+// new and of an edited category, the labels of one with the preview of a
+// rename, and the previews of a move and of a merge of a category) with the
+// E2E data, on a desktop and on a phone, plus hover and keyboard focus (on the
+// category tree with a folded group), and at the narrowest tablet width (next
+// to the sidebar) the month overview and the parts table of the details; also
+// the form of a new transaction and the details of one added by hand, which
+// the test writes in a month no other spec opens and deletes after. The
+// full-page captures longer than the screen (desktop and tablet) also show the
+// sidebar background down to the bottom of the page. The live toasts of the
+// kitchen sink are shot in the window, on a desktop and on a phone.
 // Update a baseline (`npx playwright test e2e/visual.spec.ts
 // --update-snapshots`) only for an intended visual change, and say in the
 // commit what changed.
@@ -212,6 +220,118 @@ async function insertSuggestedTransactions(pool: pg.Pool): Promise<void> {
     )
     .returning({ id: transactions.id });
   await applyCategorySuggestions(db, { scope: rows.map((row) => row.id), trigger: "manual" });
+}
+
+/** The description of the transactions with suggested tags, and the name of the tag one of them has. */
+const TAG_SUGGESTED = "Nocleg zrzutu ekranu";
+
+/**
+ * Writes two expenses on "bank 1", in a month no other spec opens, the first
+ * with one suggested tag and the second with a tag and three suggested ones,
+ * all of the fixtures but one, which the test deletes after.
+ */
+async function insertTagSuggestedTransactions(pool: pg.Pool): Promise<void> {
+  const db = drizzle({ client: pool });
+  const [account] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "bank 1"));
+  const [one, many] = await db
+    .insert(transactions)
+    .values(
+      [-1890n, -2340n].map((amountMinor, index) => ({
+        accountId: account.id,
+        bookingDate: `2023-11-1${2 - index}`,
+        amountMinor,
+        description: `${TAG_SUGGESTED} ${index + 1}`,
+        origin: "manual" as const,
+      })),
+    )
+    .returning({ id: transactions.id });
+  const ownTag = await insertTag(db, TAG_SUGGESTED, "tag_4");
+  const tagIds = new Map(
+    (await db.select({ id: tags.id, name: tags.name }).from(tags)).map((tag) => [tag.name, tag.id]),
+  );
+  const fixtureTag = (tagName: string): TagId => {
+    const tagId = tagIds.get(tagName);
+    if (tagId === undefined) {
+      throw new Error(`No fixture tag "${tagName}"`);
+    }
+    return tagId;
+  };
+  await db.insert(transactionTags).values({ transactionId: many.id, tagId: ownTag });
+  await db.insert(tagSuggestions).values(
+    [
+      { transactionId: one.id, tagId: fixtureTag("wyjazd A") },
+      { transactionId: many.id, tagId: fixtureTag("remont") },
+      { transactionId: many.id, tagId: fixtureTag("wyjazd A") },
+      { transactionId: many.id, tagId: fixtureTag("wyjazd B 2026") },
+    ].map((row) => ({ ...row, source: "exact_history" as const, status: "pending" as const })),
+  );
+}
+
+/** What the test of the proposals of tags names its transactions and its tags. */
+const TAG_PROPOSED = "Wyprawa e2e";
+
+/** Writes a proposal of a new tag on three transactions, and an existing tag suggested for a fourth. */
+async function insertTagProposals(pool: pg.Pool): Promise<void> {
+  const db = drizzle({ client: pool });
+  const [account] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.name, "bank 1"));
+  const rows = await db
+    .insert(transactions)
+    .values(
+      [-1890n, -2340n, -12000n, -560n].map((amountMinor, index) => ({
+        accountId: account.id,
+        bookingDate: `2023-12-1${4 - index}`,
+        amountMinor,
+        description: `${TAG_PROPOSED} ${index + 1}`,
+        origin: "manual" as const,
+      })),
+    )
+    .returning({ id: transactions.id });
+  const [proposal] = await db
+    .insert(tagProposals)
+    .values({ name: `${TAG_PROPOSED} 12.2023` })
+    .returning({ id: tagProposals.id });
+  await db
+    .insert(tagProposalItems)
+    .values(rows.slice(0, 3).map((row) => ({ proposalId: proposal.id, transactionId: row.id })));
+  const tagId = await insertTag(db, TAG_PROPOSED, "tag_4");
+  await db.insert(tagSuggestions).values({
+    transactionId: rows[3].id,
+    tagId,
+    source: "exact_history",
+    status: "pending",
+  });
+}
+
+/** Searches January 2021, which has no transactions, on the page of the proposals of tags, to its end. */
+async function searchEmptyMonth(page: Page): Promise<void> {
+  const search = page.getByRole("region", { name: "Szukaj w okresie", exact: true });
+  const submit = search.getByRole("button", { name: "Szukaj", exact: true });
+  await expect
+    .poll(() =>
+      submit.evaluate((element) =>
+        Object.keys(element).some((key) => key.startsWith("__reactProps")),
+      ),
+    )
+    .toBe(true);
+  await search.getByLabel("Od", { exact: true }).fill("2021-01-01");
+  await search.getByLabel("Do", { exact: true }).fill("2021-01-31");
+  await submit.click();
+  const started = page.locator("[data-sonner-toast]");
+  await expect(started).toHaveCount(1);
+  await expect(search.getByRole("status")).toHaveText(
+    "01.01.2021–31.01.2021: w tym okresie nie ma transakcji do sprawdzenia.",
+    { timeout: 15_000 },
+  );
+  await expect(submit).toBeEnabled();
+  // The toast closes itself; the pointer over the button would show its hover.
+  await page.mouse.move(0, 0);
+  await expect(started).toHaveCount(0, { timeout: 15_000 });
 }
 
 /** Opens the details of a transaction on the first page of the list. */
@@ -434,6 +554,22 @@ for (const [name, viewport] of [
       });
     });
 
+    // The cards of the page "Propozycje tagów": a new tag with all, some and
+    // none of its transactions ticked and with a refused name, an existing one,
+    // a cut group, and the page empty and loading.
+    test("the states of the proposals of tags in the kitchen sink", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/kitchen-sink");
+      await settled(page, "Stany komponentów");
+      const proposals = page.getByRole("region", { name: "Propozycje tagów", exact: true });
+      await expect(
+        proposals.getByRole("heading", { level: 3, name: "Propozycje tagów — ładowanie" }),
+      ).toBeVisible();
+      await expect(proposals).toHaveScreenshot(`kitchen-sink-tag-proposals-${name}.png`, {
+        timeout: 20_000,
+      });
+    });
+
     // The live toasts of the kitchen sink, in the window: at the bottom right
     // on a desktop and on the bottom edge, full width, on a phone. First one
     // refusal long enough to wrap to two lines, then a success, a warning and
@@ -647,6 +783,34 @@ for (const [name, viewport] of [
           .getByRole("listitem"),
       ).toHaveText(["wyjazd A", "wyjazd B 2026"]);
       await expect(page).toHaveScreenshot(`transactions-tags-${name}.png`, { fullPage: true });
+    });
+
+    // Two rows with suggested tags: one, and two of three with "+1" next to a
+    // tag the transaction has. The view only: none is accepted.
+    test("the transaction list with suggested tags", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      try {
+        await insertTagSuggestedTransactions(pool);
+        await signIn(page);
+        await page.goto("/transactions?from=2023-11-01&to=2023-11-30");
+        await settled(page, "Transakcje", "Transakcje");
+        await expect(page.getByText("Liczba transakcji: 2")).toBeVisible();
+        await expect(
+          page
+            .getByRole("list", { name: "Podpowiedziane tagi" })
+            .filter({ visible: true })
+            .getByRole("button"),
+        ).toHaveText(["wyjazd A", "remont", "wyjazd A", "+1"]);
+        await expect(page).toHaveScreenshot(`transactions-tag-suggestions-${name}.png`, {
+          fullPage: true,
+        });
+      } finally {
+        // Their suggestions go with them.
+        const db = drizzle({ client: pool });
+        await db.delete(transactions).where(like(transactions.description, `${TAG_SUGGESTED}%`));
+        await db.delete(tags).where(eq(tags.name, TAG_SUGGESTED));
+        await pool.end();
+      }
     });
 
     // The list of the tag "wyjazd A": its chip in the filter, and the sums of
@@ -1056,6 +1220,32 @@ for (const [name, viewport] of [
         page.getByRole("region", { name: "Rozkład wydatków po tagach" }),
       ).toBeVisible();
       await expect(page).toHaveScreenshot(`tags-spread-${name}.png`, { fullPage: true });
+    });
+
+    // One card of each kind, on transactions of its own, under a search of a
+    // fixed month without transactions: the days it starts with follow today,
+    // and the server remembers for 10 minutes how the search of an earlier spec
+    // ended, so this one takes the place of both.
+    test("the proposals of tags", async ({ page }) => {
+      const pool = new pg.Pool({ connectionString: e2eDatabaseUrl(), max: 1 });
+      try {
+        await insertTagProposals(pool);
+        await signIn(page);
+        await page.goto("/tags/proposals");
+        await settled(page, "Propozycje tagów", "Tagi");
+        await expect(
+          page.getByRole("list", { name: "Propozycje tagów" }).getByRole("heading", { level: 2 }),
+        ).toHaveText([`Nowy tag: ${TAG_PROPOSED} 12.2023`, `Istniejący tag: ${TAG_PROPOSED}`]);
+        await searchEmptyMonth(page);
+        await expect(page).toHaveScreenshot(`tag-proposals-${name}.png`, { fullPage: true });
+      } finally {
+        // Their suggestions go with them.
+        const db = drizzle({ client: pool });
+        await db.delete(tagProposals).where(like(tagProposals.name, `${TAG_PROPOSED}%`));
+        await db.delete(transactions).where(like(transactions.description, `${TAG_PROPOSED}%`));
+        await db.delete(tags).where(eq(tags.name, TAG_PROPOSED));
+        await pool.end();
+      }
     });
 
     // The page of "wyjazd A" with the question of its deletion open. The view

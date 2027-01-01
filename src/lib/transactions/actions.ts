@@ -23,6 +23,8 @@
 // a suggestion stays current; that run never changes the outcome of the write.
 // A transaction added without a category is then sent to the local model,
 // asked after the response (`startModelSuggestions`), unless that run failed.
+// Saved settings and a transaction added, with a category or without, also run
+// the suggestions of tags from the history for it (`suggestTags`).
 //
 // The ID of the transaction is bound by the form (`action.bind(null, id)`);
 // like every other argument it comes from the browser and is parsed here.
@@ -57,6 +59,7 @@ import {
   PersonIdSchema,
   TransactionIdSchema,
 } from "@/lib/ids";
+import { suggestTags } from "@/lib/tag-suggestions/run";
 import { moveTransactionsToAccount } from "@/lib/transactions/account-move-write";
 import {
   type DeleteTransactionActionState,
@@ -439,6 +442,7 @@ export async function updateTransactionSettingsAction(
   }
   if (!result.unchanged) {
     await suggestForTransactions(db.db, [id.data], "settings");
+    await suggestTags(db.db, { scope: [id.data] }, "settings");
     refreshPages();
   }
   return settingsSavedState(result.unchanged);
@@ -616,6 +620,7 @@ export async function createManualTransactionAction(
   if (!result.ok) {
     return newTransactionErrorState(result.reason, typed, result.currency);
   }
+  await suggestTags(db.db, { scope: [result.id] }, "manual_entry");
   if (category === null) {
     const suggestions = await suggestForTransactions(db.db, [result.id], "manual_entry");
     // Without a suggestion now, the local model is asked after the response.

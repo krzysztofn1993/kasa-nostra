@@ -60,6 +60,7 @@ import {
   type TransactionId,
 } from "../src/lib/ids.ts";
 import { MonthSchema } from "../src/lib/reporting/month.ts";
+import { applyTagSuggestions } from "../src/lib/tag-suggestions/apply-write.ts";
 import { bankKeyFile, e2ePort, writeBankKey } from "./e2e-env.ts";
 import { fixtureOpeningBalances } from "./fixtures/balances.ts";
 import { fixtureBankConnections } from "./fixtures/banking.ts";
@@ -121,7 +122,7 @@ export async function seedFixtureDatabase(url: string, chatUrl: string): Promise
  * Writes the made-up rows of `e2e/fixtures/` (people, accounts, categories,
  * classification rules, transactions with their parts and tags, opening balances,
  * budgets, fixed items, connections to a bank and history entries, then
- * checks that they give no suggestion of a category) into a migrated database whose
+ * checks that they give no suggestion of a category or a tag) into a migrated database whose
  * starter rows are in place and which holds no other data. The one writer of
  * the fixture rows: `seedFixtureDatabase` calls it after the preparation, and
  * the database test of the control questions after `truncateTables()`.
@@ -372,6 +373,14 @@ export async function writeFixtureData(db: NodePgDatabase): Promise<void> {
   if (suggestions.created > 0 || suggestions.conflicts > 0) {
     throw new Error(
       `The E2E fixtures give suggestions of categories: ${suggestions.created} created, ${suggestions.conflicts} conflicts. Change the rules or the descriptions of the fixtures.`,
+    );
+  }
+  // The same for the tags: no transaction without a tag of the fixtures has a
+  // description the same as or similar to that of one with it, near its days.
+  const suggestedTags = await applyTagSuggestions(db, { scope: "all" });
+  if (suggestedTags.created > 0) {
+    throw new Error(
+      `The E2E fixtures give suggestions of tags: ${suggestedTags.created} created. Change the tags or the descriptions of the fixtures.`,
     );
   }
 }

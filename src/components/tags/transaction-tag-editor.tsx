@@ -1,9 +1,12 @@
 "use client";
 
-// The tags of one transaction and the field that adds one, saved at once with
-// each choice: a tag picked or made in the field, or taken off by the button
-// of its chip. It shows the tags of the last answer, and those of its props
-// again whenever the page gives new ones. While a write runs the controls are
+// The tags of one transaction, the tags suggested for it and the field that
+// adds one, saved at once with each choice: a tag picked or made in the field,
+// taken off by the button of its chip, or a suggested one added or rejected.
+// It shows the tags and suggestions of the last answer, and those of its props
+// again whenever the page gives new ones. A transaction on a pending proposal
+// of a new tag also has the link to its card, where the whole group is decided.
+// While a write runs the controls are
 // disabled, and after it the focus goes back to the field, unless the user has
 // moved on to something else.
 //
@@ -15,6 +18,7 @@
 // shows a made-up one in the kitchen sink and never saves, and both render the
 // same view.
 
+import { Plus } from "lucide-react";
 import {
   type ReactNode,
   type RefObject,
@@ -29,12 +33,18 @@ import {
 import { showAnswerToast } from "@/components/answer-toast";
 import { useFieldIds } from "@/components/form-field";
 import { FieldError } from "@/components/transactions/split-editor";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Term } from "@/components/ui/term";
-import { tagTexts } from "@/i18n/pl";
+import { tagSuggestionSourceNames, tagSuggestionTexts, tagTexts } from "@/i18n/pl";
 import { messageAnswer } from "@/lib/answer-toast";
 import type { TagId, TransactionId } from "@/lib/ids";
+import {
+  acceptTagSuggestionAction,
+  rejectTagSuggestionAction,
+} from "@/lib/tag-suggestions/actions";
+import type { TagProposalMark, TagSuggestionMark } from "@/lib/tag-suggestions/queries";
 import { addTransactionTagAction, removeTransactionTagAction } from "@/lib/tags/actions";
 import type { TagSummary } from "@/lib/tags/queries";
 import {
@@ -45,11 +55,19 @@ import { transactionsHref } from "@/lib/transactions/filters";
 
 import { TagChip } from "./tag-chip";
 import { TagInput } from "./tag-input";
+import { TagProposalLink } from "./tag-proposal-link";
 
 /** One change of the tags: the field of its form and which action takes it. */
 type TagChange =
   | { change: "add"; field: "tagId" | "name"; value: string }
-  | { change: "remove"; field: "tagId"; value: TagId };
+  | { change: "remove" | "accept" | "reject"; field: "tagId"; value: TagId };
+
+const changeActions = {
+  add: addTransactionTagAction,
+  remove: removeTransactionTagAction,
+  accept: acceptTagSuggestionAction,
+  reject: rejectTagSuggestionAction,
+} as const satisfies Record<TagChange["change"], unknown>;
 
 /** The card "Tagi" of the details, around the editor. */
 export function TransactionTagsCard({ children }: { children: ReactNode }) {
@@ -69,18 +87,75 @@ export function TransactionTagsCard({ children }: { children: ReactNode }) {
   );
 }
 
+/** The suggested tags, each with its source and the two decisions about it. */
+function SuggestedTags({
+  suggestions,
+  pending,
+  onChange,
+}: {
+  suggestions: readonly TagSuggestionMark[];
+  pending: boolean;
+  onChange: (change: TagChange) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm font-medium">
+        <Term term="tagSuggestion">{tagSuggestionTexts.title}</Term>
+      </p>
+      <ul aria-label={tagSuggestionTexts.title} className="flex flex-col gap-4">
+        {suggestions.map(({ tag, source }) => (
+          <li key={tag.id} className="flex flex-col items-start gap-2">
+            <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
+              <TagChip tag={tag} />
+              <span className="text-sm text-muted-foreground">
+                {tagSuggestionTexts.source(tagSuggestionSourceNames[source])}
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                aria-label={tagSuggestionTexts.acceptName(tag.name)}
+                onClick={() => onChange({ change: "accept", field: "tagId", value: tag.id })}
+              >
+                <Plus aria-hidden="true" data-icon="inline-start" />
+                {tagSuggestionTexts.accept}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={pending}
+                aria-label={tagSuggestionTexts.rejectName(tag.name)}
+                onClick={() => onChange({ change: "reject", field: "tagId", value: tag.id })}
+              >
+                {tagSuggestionTexts.reject}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function TagEditorView({
   tags,
+  suggestions,
+  proposal,
   allTags,
   state,
   pending,
   linked,
   onChange,
   onOpenChange,
+  onLeave,
   rootRef,
   fieldRef,
 }: {
   tags: readonly TagSummary[];
+  suggestions: readonly TagSuggestionMark[];
+  proposal: TagProposalMark | null;
   allTags: readonly TagSummary[];
   state: TransactionTagsActionState;
   pending: boolean;
@@ -88,6 +163,7 @@ function TagEditorView({
   linked: boolean;
   onChange: (change: TagChange) => void;
   onOpenChange?: (open: boolean) => void;
+  onLeave?: () => void;
   rootRef?: RefObject<HTMLDivElement | null>;
   fieldRef?: RefObject<HTMLInputElement | null>;
 }) {
@@ -112,6 +188,14 @@ function TagEditorView({
             </li>
           ))}
         </ul>
+      )}
+      {suggestions.length > 0 && (
+        <SuggestedTags suggestions={suggestions} pending={pending} onChange={onChange} />
+      )}
+      {proposal !== null && (
+        <div className="flex">
+          <TagProposalLink proposal={proposal} className="-ml-3" onClick={onLeave} />
+        </div>
       )}
       <div className="flex w-full max-w-sm flex-col gap-2">
         <Label htmlFor={id}>{tagTexts.addLabel}</Label>
@@ -167,27 +251,36 @@ function useFocusAfterWrite(
 }
 
 /**
- * The editor of the tags of a transaction. `tags` are its tags as the page
- * read them, and `allTags` every tag there is. A panel around it gives
- * `fieldRef`, to put the focus in the field, and `onOpenChange`, called when
- * the suggestions of the field open or close; it must stay the same function.
+ * The editor of the tags of a transaction. `tags` are its tags,
+ * `suggestions` the ones suggested for it and `proposal` the pending proposal
+ * of a new tag it is on, as the page read them, and `allTags` every tag there
+ * is. A panel around it gives `fieldRef`, to put the focus in the field,
+ * `onOpenChange`, called when the suggestions of the field open or close (it
+ * must stay the same function), and `onLeave`, called when a link of the
+ * editor leads to another page.
  * With `linked`, on the page of the transaction, each chip leads to the list
  * filtered by its tag.
  */
 export function TransactionTagEditor({
   transactionId,
   tags,
+  suggestions,
+  proposal,
   allTags,
   linked = false,
   fieldRef: givenFieldRef,
   onOpenChange,
+  onLeave,
 }: {
   transactionId: TransactionId;
   tags: readonly TagSummary[];
+  suggestions: readonly TagSuggestionMark[];
+  proposal: TagProposalMark | null;
   allTags: readonly TagSummary[];
   linked?: boolean;
   fieldRef?: RefObject<HTMLInputElement | null>;
   onOpenChange?: (open: boolean) => void;
+  onLeave?: () => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const ownFieldRef = useRef<HTMLInputElement>(null);
@@ -196,8 +289,7 @@ export function TransactionTagEditor({
     async (previous: TransactionTagsActionState, { change, field, value }: TagChange) => {
       const formData = new FormData();
       formData.set(field, value);
-      const action = change === "add" ? addTransactionTagAction : removeTransactionTagAction;
-      const result = await action(transactionId, previous, formData);
+      const result = await changeActions[change](transactionId, previous, formData);
       const answer = messageAnswer(result);
       if (answer !== null) {
         showAnswerToast(answer, `tags-${transactionId}`);
@@ -208,28 +300,32 @@ export function TransactionTagEditor({
   );
   useFocusAfterWrite(pending, rootRef, fieldRef);
 
-  // What is shown follows whichever came last: the tags of an answer, or new
-  // props, which win when both come together, as the page was read after the
-  // write.
-  const [shown, setShown] = useState({ tags, props: tags, state });
-  if (shown.props !== tags || shown.state !== state) {
+  // What is shown follows whichever came last: the tags and suggestions of an
+  // answer, or new props, which win when both come together, as the page was
+  // read after the write.
+  const [shown, setShown] = useState({ now: { tags, suggestions }, tags, suggestions, state });
+  const newProps = shown.tags !== tags || shown.suggestions !== suggestions;
+  if (newProps || shown.state !== state) {
     setShown({
-      tags:
-        shown.props !== tags ? tags : state.status === "saved" ? state.tags : shown.tags,
-      props: tags,
+      now: newProps ? { tags, suggestions } : state.status === "saved" ? state : shown.now,
+      tags,
+      suggestions,
       state,
     });
   }
 
   return (
     <TagEditorView
-      tags={shown.tags}
+      tags={shown.now.tags}
+      suggestions={shown.now.suggestions}
+      proposal={proposal}
       allTags={allTags}
       state={state}
       pending={pending}
       linked={linked}
       onChange={(change) => startTransition(() => dispatch(change))}
       onOpenChange={onOpenChange}
+      onLeave={onLeave}
       rootRef={rootRef}
       fieldRef={fieldRef}
     />
@@ -239,11 +335,15 @@ export function TransactionTagEditor({
 /** The editor with a made-up state, whose refusal it shows; it never saves. */
 export function TransactionTagEditorPreview({
   tags,
+  suggestions = [],
+  proposal = null,
   allTags,
   linked = false,
   state = initialTransactionTagsActionState,
 }: {
   tags: readonly TagSummary[];
+  suggestions?: readonly TagSuggestionMark[];
+  proposal?: TagProposalMark | null;
   allTags: readonly TagSummary[];
   linked?: boolean;
   state?: TransactionTagsActionState;
@@ -251,6 +351,8 @@ export function TransactionTagEditorPreview({
   return (
     <TagEditorView
       tags={tags}
+      suggestions={suggestions}
+      proposal={proposal}
       allTags={allTags}
       state={state}
       pending={false}

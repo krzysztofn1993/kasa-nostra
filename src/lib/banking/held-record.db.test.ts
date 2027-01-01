@@ -22,6 +22,9 @@ import {
   historyEntries,
   historyEntrySubjects,
   legacyTransactionSources,
+  tagProposalItems,
+  tagProposals,
+  tagSuggestions,
   transactionBankSources,
   transactionParts,
   transactions,
@@ -37,6 +40,7 @@ import {
   type CategoryId,
   type TransactionId,
 } from "@/lib/ids";
+import { applyTagSuggestions } from "@/lib/tag-suggestions/apply-write";
 import { transactionVersion } from "@/lib/transactions/approval-sql";
 import { classificationState } from "@/lib/transactions/classification-state";
 import { deleteManualTransaction } from "@/lib/transactions/manual-write";
@@ -674,6 +678,68 @@ describe("resolveHeldRecord: a transaction like one added by hand", () => {
     // The deletion took no tag: the copy has them.
     expect(recorded[1].details).not.toHaveProperty("tagIds");
     expect(recorded[2].details).toEqual({ added: [first, second], removed: [] });
+  });
+
+  it("moves the suggested and rejected tags and the places in proposals to the copy, so a rejection stays", async () => {
+    const { held, manual } = await manualSetUp();
+    const rejected = await insertTag(db, "wyjazd A");
+    const pending = await insertTag(db, "remont", "tag_2");
+    await db.insert(tagSuggestions).values([
+      {
+        transactionId: manual,
+        tagId: rejected,
+        source: "exact_history",
+        status: "rejected",
+        decidedAt: NOW,
+      },
+      { transactionId: manual, tagId: pending, source: "model", status: "pending" },
+    ]);
+    const [proposal] = await db
+      .insert(tagProposals)
+      .values({ name: "wyjazd B" })
+      .returning({ id: tagProposals.id });
+    await db.insert(tagProposalItems).values({ proposalId: proposal.id, transactionId: manual });
+    const before = (await decisionEntries()).length;
+
+    const result = await decide(held.id, "replace", { expectedVersion: await version(manual) });
+    expect(result).toMatchObject({ ok: true });
+    const copy = (result.ok ? result.transactionId : undefined) as TransactionId;
+
+    const suggestionRows = () =>
+      db
+        .select({
+          transactionId: tagSuggestions.transactionId,
+          tagId: tagSuggestions.tagId,
+          source: tagSuggestions.source,
+          status: tagSuggestions.status,
+        })
+        .from(tagSuggestions)
+        .orderBy(asc(tagSuggestions.tagId));
+    const expected = [
+      { transactionId: copy, tagId: rejected, source: "exact_history", status: "rejected" },
+      { transactionId: copy, tagId: pending, source: "model", status: "pending" },
+    ];
+    expect(await suggestionRows()).toEqual(expected);
+    expect(await db.select().from(tagProposalItems)).toEqual([
+      { proposalId: proposal.id, transactionId: copy, leftOut: false },
+    ]);
+    // Nothing about them is a decision about data.
+    expect((await decisionEntries()).slice(before).map((entry) => entry.kind)).toEqual([
+      "bank_record_resolved",
+      "transaction_deleted",
+    ]);
+
+    // Two other transactions like the copy have the tag, and it still stays away.
+    const [like] = await db.select().from(transactions).where(eq(transactions.id, copy));
+    for (let index = 0; index < 2; index += 1) {
+      const [use] = await db
+        .insert(transactions)
+        .values({ ...like, id: undefined, origin: "manual" })
+        .returning({ id: transactions.id });
+      await db.insert(transactionTags).values({ transactionId: use.id, tagId: rejected });
+    }
+    expect(await applyTagSuggestions(db, { scope: [copy] })).toMatchObject({ created: 0 });
+    expect(await suggestionRows()).toEqual(expected);
   });
 
   it("leaves no entry about tags when the one added by hand had none", async () => {

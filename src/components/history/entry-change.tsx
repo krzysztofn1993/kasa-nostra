@@ -11,6 +11,7 @@ import { DateText } from "@/components/date-text";
 import {
   accountFieldNames,
   accountTypeNames,
+  acceptedTagSuggestionText,
   approvedFromSuggestionText,
   asAccountName,
   bankAccountMappingNames,
@@ -350,13 +351,25 @@ function TagsChange({
   details: HistoryDetails<"transaction_tags_changed">;
   context: ChangeContext;
 }) {
-  return (
+  const change = (
     <Lines
       lines={[
         ...details.added.map((id) => `Dodano: ${tagName(context, id)}`),
         ...details.removed.map((id) => `Zdjęto: ${tagName(context, id)}`),
       ]}
     />
+  );
+  if (details.suggestion === undefined) {
+    return change;
+  }
+  // A tag accepted from a suggestion names where the suggestion came from.
+  return (
+    <div className="flex flex-col gap-1">
+      {change}
+      <span className="text-muted-foreground">
+        {acceptedTagSuggestionText(details.suggestion.source)}
+      </span>
+    </div>
   );
 }
 
