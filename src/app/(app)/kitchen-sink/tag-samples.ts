@@ -1,14 +1,32 @@
 // Made-up tags for the kitchen sink: one of each colour of the palette, named
 // as its colour; a name of the longest length; the tags of the field and of the
 // card "Tagi" of a transaction, with a refused name; rows of the list with
-// none, one and many tags; the filter by two tags; rows of a trip in two
+// none, one and many tags; suggested tags, one of each source, and rows with
+// one, two and four of them; a row on a proposal of a new tag, and the cards of
+// the page "Propozycje tagów"; the filter by two tags; rows of a trip in two
 // currencies; the tags of the page "Tagi" with the states of its forms; the
 // confirmation of a change of the tags of many transactions; and the spread of
 // the expenses of the tags.
 
+import type { TagCard } from "@/components/tags/tag-proposals";
 import { tagColorNames } from "@/i18n/pl";
 import { labelKey } from "@/lib/catalog/labels";
-import { type CategoryId, CategoryIdSchema, TagIdSchema, TransactionIdSchema } from "@/lib/ids";
+import {
+  type CategoryId,
+  CategoryIdSchema,
+  TagIdSchema,
+  TagProposalIdSchema,
+  TransactionIdSchema,
+} from "@/lib/ids";
+import {
+  type TagProposalActionState,
+  tagProposalErrorState,
+} from "@/lib/tag-suggestions/proposal-action-state";
+import type {
+  TagGroupTransaction,
+  TagProposalMark,
+  TagSuggestionMark,
+} from "@/lib/tag-suggestions/queries";
 import type { BulkTagChoice, SelectionTag } from "@/lib/tags/bulk-tags";
 import { TAG_COLORS, type TagColor } from "@/lib/tags/colors";
 import type { TagSummary, TagWithCount } from "@/lib/tags/queries";
@@ -96,6 +114,8 @@ const row = (
   reportingScopeOverride: null,
   hasComment: false,
   tags,
+  tagSuggestions: [],
+  tagProposal: null,
   ...fields,
 });
 
@@ -109,6 +129,126 @@ export const sampleTaggedItems: TransactionListItem[] = [
     reportingScopeOverride: "business",
   }),
 ];
+
+/** Suggested tags, one of each source, the last one with the long name. */
+export const sampleTagSuggestions: TagSuggestionMark[] = [
+  { tag: tripA, source: "exact_history" },
+  { tag: tripB, source: "similar_history" },
+  { tag: sampleLongTag, source: "model" },
+];
+
+/** The tag of the transaction those are suggested for. */
+export const sampleSuggestedForTags: TagSummary[] = [repair];
+
+/** Rows of the list with one, two (one with the long name) and four suggested tags. */
+export const sampleTagSuggestedItems: TransactionListItem[] = [
+  row(7, "Bilety na prom", [], { tagSuggestions: sampleTagSuggestions.slice(0, 1) }),
+  row(8, "Obiad w drodze", [repair], {
+    tagSuggestions: [
+      { tag: tripA, source: "exact_history" },
+      { tag: sampleLongTag, source: "similar_history" },
+    ],
+    reportingScopeOverride: "business",
+  }),
+  row(9, "Nocleg", [], {
+    tagSuggestions: [
+      { tag: tag(24, "wakacje", "tag_4"), source: "similar_history" },
+      { tag: tripA, source: "exact_history" },
+      { tag: tripB, source: "similar_history" },
+      { tag: sampleLongTag, source: "model" },
+    ],
+  }),
+];
+
+const proposalId = (n: number) =>
+  TagProposalIdSchema.parse(`01900000-0000-7000-8000-0000000f12${String(n).padStart(2, "0")}`);
+
+/** The proposal of a new tag a transaction is on, and one with a name of the longest length. */
+export const sampleTagProposal: TagProposalMark = {
+  id: proposalId(1),
+  name: "wyprawa w góry 02.2026",
+};
+const sampleLongTagProposal: TagProposalMark = {
+  id: proposalId(2),
+  name: "wyprawa z nazwą na sześćdziesiąt znaków, jak długi tag 02.26",
+};
+
+/** Rows of the list on a proposal of a new tag, one with tags and a suggested tag too. */
+export const sampleTagProposedItems: TransactionListItem[] = [
+  row(10, "Schronisko", [], { tagProposal: sampleTagProposal }),
+  row(11, "Bilety na kolejkę", [repair], {
+    tagSuggestions: sampleTagSuggestions.slice(0, 1),
+    tagProposal: sampleLongTagProposal,
+  }),
+];
+
+/** Transactions of a card, the newest first, back from the last day of February 2026. */
+const cardTransactions = (
+  series: number,
+  descriptions: readonly (string | null)[],
+): TagGroupTransaction[] =>
+  descriptions.map((description, index) => ({
+    id: TransactionIdSchema.parse(
+      `01900000-0000-7000-8000-0000000f${series}${String(index).padStart(2, "0")}`,
+    ),
+    day: new Date(Date.UTC(2026, 1, 28 - index)).toISOString().slice(0, 10),
+    description,
+    accountName: "bank 1",
+    amountMinor: -1000n * BigInt(index + 1),
+    currency: "PLN",
+    tags: [],
+  }));
+
+const tripTransactions = cardTransactions(13, [
+  "Schronisko",
+  "Bilety na kolejkę",
+  null,
+  "Przelew z długim opisem, który nie mieści się w jednym wierszu na telefonie i się zawija",
+  "Zakupy spożywcze",
+]).map((transaction, index) =>
+  index === 1 ? { ...transaction, tags: [repair, sampleLongTag] } : transaction,
+);
+
+/** A new tag proposed for 5 transactions, one without a description and one with tags. */
+export const sampleNewTagCard: TagCard = {
+  kind: "new",
+  proposal: { ...sampleTagProposal, transactions: tripTransactions },
+};
+/** The first three under the longest name. */
+export const sampleLongNewTagCard: TagCard = {
+  kind: "new",
+  proposal: { ...sampleLongTagProposal, transactions: tripTransactions.slice(0, 3) },
+};
+/** All of them, left empty. */
+export const sampleLongNewTagCardIds = tripTransactions
+  .slice(0, 3)
+  .map((transaction) => transaction.id);
+/** The last two, which do not fit the tag. */
+export const sampleUntickedIds = tripTransactions.slice(3).map((transaction) => transaction.id);
+export const sampleRefusedProposalName: TagProposalActionState =
+  tagProposalErrorState("name-required");
+
+/** An existing tag suggested for 3 transactions. */
+export const sampleExistingTagCard: TagCard = {
+  kind: "existing",
+  group: {
+    tag: tripA,
+    total: 3,
+    transactions: cardTransactions(14, ["Bilety na prom", "Obiad w drodze", "Nocleg"]),
+  },
+};
+/** An existing tag suggested for more transactions than a card shows. */
+export const sampleCutTagCard: TagCard = {
+  kind: "existing",
+  group: {
+    tag: sampleLongTag,
+    total: 64,
+    transactions: cardTransactions(
+      15,
+      Array.from({ length: 50 }, (_, index) => `Paliwo ${index + 1}`),
+    ),
+  },
+};
 
 /** The list filtered by two tags. */
 export const sampleTagFilters: TransactionFilters = { tags: tagsFilter([tripA.id, tripB.id]) };

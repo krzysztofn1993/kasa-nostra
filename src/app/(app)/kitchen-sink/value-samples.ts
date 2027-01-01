@@ -34,6 +34,8 @@ function row(
     reportingScopeOverride: null,
     hasComment: false,
     tags: [],
+    tagSuggestions: [],
+    tagProposal: null,
     ...fields,
   };
 }

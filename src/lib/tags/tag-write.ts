@@ -12,7 +12,8 @@
 // (`nextTagColor`); a tag is given another colour only among the free ones,
 // unless none is free. Deleting a tag takes it off all its transactions
 // (`ON DELETE CASCADE`), under the number of them the user was shown, with one
-// entry that keeps its name and that number.
+// entry that keeps its name and that number; its suggestions and rejections go
+// with it, and a proposal accepted as it keeps its transactions without it.
 //
 // Locks, in the order every write of the tags keeps: the transactions first
 // (`transaction-tag-write.ts`), then the advisory lock of the catalogue of tags
@@ -20,8 +21,9 @@
 // tags made at once take one name once and two colours, then the rows of the
 // tags by ascending ID (`FOR UPDATE` to change or delete one, `FOR KEY SHARE`
 // to put it on a transaction or take it off), before any row of
-// `transaction_tags`. Whoever holds the advisory lock never waits for a
-// transaction. The unique index on `name_key` stays the last guard.
+// `transaction_tags`, then of `tag_suggestions`, and the proposals of new tags
+// last. Whoever holds the advisory lock never waits for a transaction. The
+// unique index on `name_key` stays the last guard.
 //
 // No write here changes a transaction or moves its version.
 //

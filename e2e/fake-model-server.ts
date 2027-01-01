@@ -40,6 +40,13 @@
 // - "Awaria modelu": waits `CATEGORY_DELAY_MS`, then answers 500;
 // - anything else: answers with text at once, which the app reads as no
 //   suggestion.
+// A question about tags (`buildTagRequest` of
+// `src/lib/tag-suggestions/model.ts`: the tool `propose_tag`, the user message a
+// list of transactions, one per line) is answered with a call of `propose_tag`
+// with the name `FAKE_TAG_NAME` and the keys of the transactions whose
+// description holds "Wyprawa próbna", after `TAG_DELAY_MS` when started as a
+// script (so the page shows the progress of a search), or at once with "brak",
+// without a call, when the list has none.
 // `GET /calls` gives the number of requests to `/v1/messages` so far, for a
 // test that checks the model was never asked. It listens on 127.0.0.1 only.
 //
@@ -102,6 +109,9 @@ const FIRST_STEP_DELAY_MS = 1_000;
 
 /** A question about a category waits this long, so the page shows the mark of the question. */
 const CATEGORY_DELAY_MS = 1_500;
+
+/** A group of tags waits this long: longer than two polls of the page that follows a search. */
+const TAG_DELAY_MS = 5_000;
 
 /** The reason of the scripted suggestion of a category. */
 export const FAKE_CATEGORY_REASON = "Opis wskazuje na tę kategorię.";
@@ -351,6 +361,36 @@ function categoryTurn(request: FakeRequest): Turn | null {
   return { kind: "text", text: FAKE_ANSWERS.other };
 }
 
+/** The tool of a question about tags. */
+const PROPOSE_TAG_TOOL = "propose_tag";
+
+/** The name the fake gives the transactions whose description holds `FAKE_TAG_TRIP`. */
+export const FAKE_TAG_NAME = "wyprawa próbna";
+const FAKE_TAG_TRIP = "Wyprawa próbna";
+
+/**
+ * The turn that answers a question about tags, a group after `delayMs`, or null
+ * when `request` is no such question.
+ */
+function tagTurn(request: FakeRequest, delayMs: number): Turn | null {
+  if (!(request.tools ?? []).some((tool) => tool.name === PROPOSE_TAG_TOOL)) {
+    return null;
+  }
+  const content = request.messages.find((message) => message.role === "user")?.content;
+  const keys = (typeof content === "string" ? content.split("\n") : []).flatMap((line) => {
+    // key | date | description | counterparty | direction | currency
+    const cells = line.split("|").map((cell) => cell.trim());
+    return /^t\d+$/.test(cells[0]) && (cells[2] ?? "").includes(FAKE_TAG_TRIP) ? [cells[0]] : [];
+  });
+  return keys.length === 0
+    ? { kind: "text", text: "brak" }
+    : {
+        kind: "tool",
+        call: { name: PROPOSE_TAG_TOOL, input: { name: FAKE_TAG_NAME, keys } },
+        delayMs,
+      };
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -438,8 +478,14 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
 
 export type FakeModelServer = { url: string; close: () => Promise<void> };
 
-/** Starts the fake model on 127.0.0.1 at `port` (0 for any free port). */
-export function startFakeModelServer(options: { port: number }): Promise<FakeModelServer> {
+/**
+ * Starts the fake model on 127.0.0.1 at `port` (0 for any free port);
+ * `tagDelayMs` is how long a group of tags waits, not at all by default.
+ */
+export function startFakeModelServer(options: {
+  port: number;
+  tagDelayMs?: number;
+}): Promise<FakeModelServer> {
   let calls = 0;
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
@@ -465,7 +511,9 @@ export function startFakeModelServer(options: { port: number }): Promise<FakeMod
         }
         const { question, toolResults, checkNotes, lastResult } = readConversation(parsed.data);
         const turn =
-          categoryTurn(parsed.data) ?? scriptedTurn(question, toolResults, checkNotes, lastResult);
+          categoryTurn(parsed.data) ??
+          tagTurn(parsed.data, options.tagDelayMs ?? 0) ??
+          scriptedTurn(question, toolResults, checkNotes, lastResult);
         if (turn.kind === "status") {
           if (turn.delayMs !== undefined) {
             await sleep(turn.delayMs);
@@ -510,7 +558,7 @@ function main(): void {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
     fail("FAKE_MODEL_PORT must be a port number from 1024 to 65535.");
   }
-  startFakeModelServer({ port }).then(
+  startFakeModelServer({ port, tagDelayMs: TAG_DELAY_MS }).then(
     (server) => {
       process.stdout.write(`Fake model at ${server.url}\n`);
       const stop = () => {

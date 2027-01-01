@@ -177,6 +177,8 @@ async function TransactionDetails({
           <TransactionTagEditor
             transactionId={transaction.id}
             tags={transaction.tags}
+            suggestions={transaction.tagSuggestions}
+            proposal={transaction.tagProposal}
             allTags={allTags}
             linked
           />

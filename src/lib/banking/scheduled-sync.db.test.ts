@@ -1,4 +1,4 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,10 +17,12 @@ import {
   bankSyncRuns,
   categorySuggestions,
   historyEntries,
+  tagSuggestions,
   transactions,
+  transactionTags,
 } from "@/lib/db/schema";
 import { testDatabaseUrl, truncateTables } from "@/lib/db/test-database";
-import { insertAccount, insertRootCategory } from "@/lib/db/test-rows";
+import { insertAccount, insertRootCategory, insertTag } from "@/lib/db/test-rows";
 import type { AccountId, BankConnectionId } from "@/lib/ids";
 import { containsPattern } from "@/lib/rules/pattern";
 import { createRule } from "@/lib/rules/rule-write";
@@ -298,6 +300,35 @@ describe("runScheduledHour", () => {
       .orderBy(asc(categorySuggestions.transactionId));
     const inserted = hour.items.flatMap((item) => item.result.insertedTransactionIds).sort();
     expect(suggested.map((row) => row.transactionId)).toEqual(inserted);
+  });
+
+  it("suggests the tags of the history for the new transactions", async () => {
+    await insertConnection(1);
+    const provider = new FakeBankProvider(bankData(1), { now: () => NOW });
+    const first = await runScheduledHour(db, provider, () => NOW);
+    expect(first.tagSuggestions).toEqual({
+      created: 0,
+      withdrawn: 0,
+      unchanged: 0,
+      skippedChanged: 0,
+    });
+    const [inserted] = first.items[0].result.insertedTransactionIds;
+    const [row] = await db.select().from(transactions).where(eq(transactions.id, inserted));
+    const [use] = await db
+      .insert(transactions)
+      .values({ ...row, id: undefined, origin: "manual" })
+      .returning({ id: transactions.id });
+    const tagId = await insertTag(db, "wyjazd A");
+    await db.insert(transactionTags).values({ transactionId: use.id, tagId });
+
+    const second = await runScheduledHour(db, provider, () => NOW);
+
+    expect(second.tagSuggestions).toMatchObject({ created: 1 });
+    expect(
+      await db
+        .select({ transactionId: tagSuggestions.transactionId, tagId: tagSuggestions.tagId })
+        .from(tagSuggestions),
+    ).toEqual([{ transactionId: inserted, tagId }]);
   });
 
   it("leaves the downloads as they were when the suggestions fail", async () => {

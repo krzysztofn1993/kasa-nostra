@@ -17,7 +17,11 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The e2e suite runs with a single worker (the tests share one e2e
+    # database) and now needs about 33 minutes end to end; the 30-minute
+    # limit killed a run with six tests left, and master runs already
+    # reach 27 minutes.
+    timeout-minutes: 45
     env:
       NEXT_TELEMETRY_DISABLED: 1
     services:

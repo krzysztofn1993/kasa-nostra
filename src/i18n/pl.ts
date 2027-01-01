@@ -66,6 +66,7 @@ import type { RuleMatch, RuleMode } from "@/lib/rules/pattern";
 import type { RuleProblem } from "@/lib/rules/rule-problem";
 import type { MatrixSide } from "@/lib/reporting/category-totals";
 import type { MonthTotals, ReportingView } from "@/lib/reporting/month-totals";
+import type { TagSuggestionSource } from "@/lib/tag-suggestions/sources";
 import type { TagColor } from "@/lib/tags/colors";
 import type { ClassificationState } from "@/lib/transactions/classification-state";
 import type { AttentionFilter, Direction, SuggestionFilter } from "@/lib/transactions/filters";
@@ -483,6 +484,8 @@ export type TermKey =
   | "tagSpreadShare"
   | "tagSpreadUncategorized"
   | "tagSpreadRemainder"
+  | "tagSuggestion"
+  | "tagProposal"
   | "listSum"
   | "sourceTrace"
   | "parts"
@@ -735,6 +738,10 @@ export const termGlossary = {
     "Wydatki, które nie mają jeszcze żadnej kategorii. Nadaj im kategorię na liście transakcji, a trafią do swojego wycinka.",
   tagSpreadRemainder:
     "Różnica między kwotą transakcji a sumą jej części, gdy części nie sumują się dokładnie. Zniknie po poprawieniu podziału transakcji.",
+  tagSuggestion:
+    "Tag, który aplikacja proponuje transakcji, bo mają go transakcje z takim samym albo podobnym opisem z tego czasu, albo wskazał go model lokalny. Nic się nie zmieni, dopóki go nie dodasz, a odrzucony nie wróci do tej transakcji.",
+  tagProposal:
+    "Grupa transakcji z jednym tagiem do decyzji: nowym, który model lokalny proponuje na przykład dla wyjazdu, albo istniejącym, podpowiedzianym kilku transakcjom. Nic się nie zmieni, dopóki nie zatwierdzisz, a transakcje bez zaznaczenia nie dostaną tego tagu ani jego podpowiedzi.",
   listSum:
     "Suma pełnych kwot wszystkich transakcji z listy, ze wszystkich jej stron, także niezatwierdzonych i przelewów między własnymi kontami. Dlatego może się różnić od sum w raportach.",
   "transactionOrigin.legacy_migration":
@@ -1231,6 +1238,164 @@ export const tagTexts = {
   nameTooLong: (limit: number) => `Nazwa tagu może mieć najwyżej ${limit} znaków.`,
   notFound: "Nie ma już tego tagu. Odśwież stronę.",
 } as const;
+
+/**
+ * The tags suggested for a transaction: in the editor of its tags with their
+ * source, and in its row of the list, where one press puts a tag on.
+ */
+export const tagSuggestionTexts = {
+  /** Over the suggestions in the editor, and the name of their list there and in a row. */
+  title: "Podpowiedziane tagi",
+  source: (source: string) => `Źródło: ${source}`,
+  accept: "Dodaj",
+  acceptName: (name: string) => `Dodaj podpowiedziany tag „${name}”`,
+  reject: "Odrzuć",
+  rejectName: (name: string) => `Odrzuć podpowiedziany tag „${name}”`,
+  /** The buttons of a row, named with the description and the date of its transaction. */
+  rowAcceptName: (name: string, rowName: string) =>
+    `Dodaj podpowiedziany tag „${name}”: ${rowName}`,
+  /** The suggestions a row leaves out, which its panel shows. */
+  rowMore: (count: number) => `+${count}`,
+  rowMoreName: (count: number, rowName: string) =>
+    `+${count}, pokaż wszystkie podpowiedzi tagów: ${rowName}`,
+  rejected: (name: string) =>
+    `Odrzucono podpowiedziany tag „${name}”. Nie wróci do tej transakcji.`,
+  gone: "Tej podpowiedzi już nie ma. Strona pokazuje teraz aktualne tagi i podpowiedzi.",
+} as const;
+
+/**
+ * The page "Propozycje tagów": a card for each new tag the model proposed for
+ * a group of transactions, and for each existing tag with pending
+ * suggestions, decided for all of its transactions or some; and the ways to it.
+ */
+export const tagProposalTexts = {
+  title: "Propozycje tagów",
+  description:
+    "Każda karta to jeden tag dla grupy transakcji. Odznacz te, do których tag nie pasuje, i zatwierdź, albo odrzuć całą kartę.",
+  back: "← Tagi",
+  /** The link of the page "Tagi", with the number of cards. */
+  link: (count: number) => `Propozycje tagów (${count})`,
+  /** The link of a transaction to the card it is on, before the proposed name. */
+  mark: "nowy tag?",
+  listName: "Propozycje tagów",
+  loading: "Ładowanie propozycji tagów",
+  /** The kind of a card, before the name of its tag in the heading. */
+  newTag: "Nowy tag:",
+  existingTag: "Istniejący tag:",
+  /** The number of the transactions of a card, before their days. */
+  transactions: (count: number) => pluralForm(count, "transakcja", "transakcje", "transakcji"),
+  /** A card that shows only the newest ones. */
+  cut: (shown: number, total: number) =>
+    `Karta pokazuje ${shown} najnowszych z ${total} transakcji i tylko o nich zdecydujesz. Pozostałe pojawią się po tej decyzji.`,
+  nameLabel: "Nazwa nowego tagu",
+  nameNote: "Możesz ją zmienić. Jeśli jest już tag o tej nazwie, transakcje dostaną właśnie jego.",
+  /** The name of the list of the transactions of a card. */
+  itemsName: (name: string) => `Transakcje do tagu „${name}”`,
+  /** The checkbox of a transaction, named by its description and day. */
+  tick: (rowName: string) => `Dodaj tag: ${rowName}`,
+  /** What "Zatwierdź" will do, over the buttons; "do" and "dla" take the genitive, "transakcji" for every number. */
+  effect: (kind: "new" | "existing", ticked: number, unticked: number) => {
+    if (ticked === 0) {
+      return "Nic nie jest zaznaczone: zaznacz co najmniej jedną transakcję albo odrzuć całą kartę.";
+    }
+    const accepted =
+      kind === "new"
+        ? `„Zatwierdź” utworzy ten tag i doda go do ${ticked} transakcji.`
+        : `„Zatwierdź” doda ten tag do ${ticked} transakcji.`;
+    return unticked === 0
+      ? accepted
+      : `${accepted} Niezaznaczone (${unticked}): tag zostanie dla nich odrzucony i nie wróci jako podpowiedź.`;
+  },
+  /** What "Odrzuć" will do. */
+  rejectEffect: {
+    new: "„Odrzuć” nie utworzy tagu, a ta grupa nie wróci, także pod inną nazwą.",
+    existing: "„Odrzuć” odrzuci ten tag dla wszystkich transakcji z karty.",
+  },
+  accept: (ticked: number) => `Zatwierdź (${ticked})`,
+  acceptName: (ticked: number, name: string) => `Zatwierdź (${ticked}): ${name}`,
+  accepting: "Zatwierdzanie…",
+  reject: "Odrzuć",
+  rejectName: (name: string) => `Odrzuć: ${name}`,
+  rejecting: "Odrzucanie…",
+  emptyTitle: "Brak propozycji tagów",
+  emptyDescription:
+    "Nowy tag zaproponuje model lokalny, gdy zauważy co najmniej 3 transakcje z jednego wydarzenia, na przykład wyjazdu. Pojawią się tu też istniejące tagi podpowiedziane transakcjom.",
+  emptyAction: "Wróć do tagów",
+  /** What a decision did. */
+  accepted: (name: string, changed: number, rejected: number) =>
+    (changed === 0
+      ? `Bez zmian: zaznaczone transakcje mają już tag „${name}”.`
+      : `Dodano tag „${name}” do ${changed} transakcji.`) +
+    (rejected === 0 ? "" : ` Odrzucono go dla ${rejected} transakcji.`),
+  rejectedNew: (name: string) => `Odrzucono propozycję tagu „${name}”. Ta grupa nie wróci.`,
+  rejectedExisting: (name: string, rejected: number) =>
+    `Odrzucono tag „${name}” dla ${rejected} transakcji. Nie wróci do nich jako podpowiedź.`,
+  /** Why a decision wrote nothing; the page shows the current cards then. */
+  gone: "Tej propozycji już nie ma. Strona pokazuje teraz aktualne propozycje.",
+  decided: "O tej propozycji już zdecydowano. Strona pokazuje teraz aktualne propozycje.",
+  itemsChanged:
+    "Transakcje tej karty zmieniły się od otwarcia strony, więc nic się nie zapisało. Sprawdź je i zdecyduj jeszcze raz.",
+  nothingTicked: "Zaznacz co najmniej jedną transakcję albo odrzuć całą kartę.",
+} as const;
+
+/**
+ * The card "Szukaj w okresie" of the page "Propozycje tagów": the model asked
+ * about tags in a period the user chose, how far it is and how it ended. A
+ * sentence about a search follows its period: "01.07.2025–31.07.2025: …".
+ */
+export const tagSearchTexts = {
+  title: "Szukaj w okresie",
+  description:
+    "Model lokalny sam sprawdza ostatnie 90 dni. Tu poprosisz go o inny okres, najwyżej 12 miesięcy naraz. Odrzucone grupy nie wrócą.",
+  from: "Od",
+  to: "Do",
+  submit: "Szukaj",
+  searching: "Szukanie…",
+  loading: "Ładowanie szukania w okresie",
+  started: "Rozpoczęto szukanie. Postęp widać na tej stronie.",
+  /** While the search runs. */
+  running: "model lokalny szuka transakcji z jednego wydarzenia.",
+  /** How far it is; the model gets the period in fragments of a few dozen transactions. */
+  progress: (done: number, total: number) => `Sprawdzono ${done} z ${fragmentsOf(total)}.`,
+  mayLeave: "Możesz zamknąć tę stronę, szukanie potrwa dalej.",
+  /** While the model checks the new transactions of "Pobierz teraz". */
+  download: "Model lokalny sprawdza teraz, czy nowo pobrane transakcje pasują do jakiegoś tagu.",
+  /** How a search ended. */
+  nothingToCheck: "w tym okresie nie ma transakcji do sprawdzenia.",
+  finished: "szukanie zakończone.",
+  nothingFound: "Model nie znalazł nic nowego.",
+  proposals: (count: number) => `Nowe propozycje tagów: ${count}.`,
+  extended: "Do czekających propozycji doszły transakcje.",
+  suggested: (count: number) => `Nowe podpowiedzi istniejących tagów: ${count}.`,
+  unanswered: (failed: number, total: number) =>
+    `Model nie odpowiedział dla ${failed} z ${fragmentsOf(total)}. Wyszukaj ten okres jeszcze raz, żeby je sprawdzić.`,
+  /** Why it stopped early, by the code of the pass; `other` for any other code. */
+  stopped: {
+    aborted: "szukanie trwało ponad 30 minut i zostało przerwane. Wybierz krótszy okres.",
+    "model-busy": "szukanie przerwano, bo model lokalny był zbyt długo zajęty. Spróbuj później.",
+    "model-unavailable":
+      "szukanie przerwano, bo model lokalny nie odpowiada. Sprawdź, czy jego komputer jest włączony.",
+    other: "szukanie przerwał błąd. Spróbuj jeszcze raz.",
+  },
+  /** After a search that stopped early: what it found before is kept. */
+  keptSoFar: "Jeśli model zdążył coś znaleźć, jest to już na kartach poniżej.",
+  /** When the page can no longer tell whether the search runs. */
+  lost: "Nie udało się sprawdzić, czy szukanie jeszcze trwa. Odśwież stronę.",
+  modelOff:
+    "Szukanie jest niedostępne, bo model lokalny jest wyłączony albo źle ustawiony. Jego stan pokazuje strona „Reguły”.",
+  /** Why no search started. */
+  dateMissing: { from: "Podaj pierwszy dzień okresu.", to: "Podaj ostatni dzień okresu." },
+  datesReversed: "Ostatni dzień okresu nie może być wcześniejszy niż pierwszy.",
+  periodTooLong: (months: number) =>
+    `Okres może mieć najwyżej ${months} miesięcy. Wybierz wcześniejszy ostatni dzień.`,
+  alreadyRunning: "Szukanie już trwa. Poczekaj, aż się skończy.",
+  startFailed: "Nie udało się rozpocząć szukania. Spróbuj jeszcze raz.",
+} as const;
+
+/** "1 fragmentu okresu", "12 fragmentów okresu", after "z". */
+function fragmentsOf(total: number): string {
+  return `${total} ${total === 1 ? "fragmentu" : "fragmentów"} okresu`;
+}
 
 /** The change of the tags of many chosen transactions: its link on the bar of the list and its page. */
 export const bulkTagsTexts = {
@@ -3573,6 +3738,18 @@ export function approvedFromSuggestionText(
   source: (typeof categorySuggestionSource.enumValues)[number],
 ): string {
   return `z podpowiedzi: ${categorySuggestionSourceNames[source]}`;
+}
+
+/** Where a suggestion of a tag comes from. */
+export const tagSuggestionSourceNames: Record<TagSuggestionSource, string> = {
+  exact_history: "identyczny opis w historii",
+  similar_history: "podobny opis w historii",
+  model: "model",
+};
+
+/** The note of a history entry of a tag accepted from a suggestion. */
+export function acceptedTagSuggestionText(source: TagSuggestionSource): string {
+  return `z podpowiedzi: ${tagSuggestionSourceNames[source]}`;
 }
 
 /** The choice of the transaction list by the current suggestion. */

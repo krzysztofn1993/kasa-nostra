@@ -13,8 +13,9 @@
 // of the suggestions of categories for every transaction
 // (`suggestForTransactions` with the trigger `scheduled`), so the new
 // transactions of every connection get their suggestions from the rules and
-// the history; a failure of the suggestions is its own result and changes
-// nothing of the downloads.
+// the history, and one run of the suggestions of tags from the history
+// (`suggestTags`); a failure of either run is its own result and changes
+// nothing of the downloads or of the other run.
 //
 // Loaded by plain `node` (the scheduler) and by the database tests, so it
 // imports only packages and relative `.ts` paths.
@@ -28,6 +29,7 @@ import {
 } from "../category-suggestions/new-transactions.ts";
 import { bankConnections } from "../db/schema.ts";
 import type { BankConnectionId } from "../ids.ts";
+import { suggestTags, type TagSuggestionRunResult } from "../tag-suggestions/run.ts";
 import type { BankProvider } from "./provider.ts";
 import { emptySyncCounts, syncConnection, type SyncResult } from "./sync.ts";
 
@@ -98,11 +100,13 @@ export type ScheduledHour = {
   items: ScheduledSyncItem[];
   /** The run of the suggestions after the downloads; `{ failed: true }` leaves the downloads as they are. */
   suggestions: SuggestionRunResult;
+  /** The run of the suggestions of tags after it, in the same way. */
+  tagSuggestions: TagSuggestionRunResult;
 };
 
 /**
  * Downloads every active connection in turn (`runScheduledSync`), then runs
- * the suggestions of categories for every transaction once.
+ * the suggestions of categories and those of tags for every transaction once.
  */
 export async function runScheduledHour(
   db: NodePgDatabase,
@@ -111,5 +115,6 @@ export async function runScheduledHour(
 ): Promise<ScheduledHour> {
   const items = await runScheduledSync(db, provider, clock);
   const suggestions = await suggestForTransactions(db, "all", "scheduled");
-  return { items, suggestions };
+  const tagSuggestions = await suggestTags(db, { scope: "all" }, "scheduled");
+  return { items, suggestions, tagSuggestions };
 }

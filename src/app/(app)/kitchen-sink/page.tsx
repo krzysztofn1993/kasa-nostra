@@ -56,6 +56,11 @@ import { TagSpreadSkeleton, TagSpreadView } from "@/components/tags/tag-spread";
 import { TagSpreadForm } from "@/components/tags/tag-spread-form";
 import { TagViewLinks } from "@/components/tags/tag-views";
 import {
+  NoTagProposals,
+  TagProposalCardPreview,
+  TagProposalsSkeleton,
+} from "@/components/tags/tag-proposals";
+import {
   TransactionTagEditorPreview,
   TransactionTagsCard,
 } from "@/components/tags/transaction-tag-editor";
@@ -387,15 +392,21 @@ import {
   sampleAddedTags,
   sampleAllTags,
   sampleColorTakenState,
+  sampleCutTagCard,
   sampleEditedTag,
   sampleEmptySpread,
+  sampleExistingTagCard,
   sampleInflowSpread,
+  sampleLongNewTagCard,
+  sampleLongNewTagCardIds,
   sampleLongTag,
   sampleManyTagsSpread,
   sampleNameTakenState,
+  sampleNewTagCard,
   sampleOneTagSpread,
   samplePageTags,
   samplePaletteTags,
+  sampleRefusedProposalName,
   sampleRefusedTags,
   sampleRefusedTagState,
   sampleRemovedTags,
@@ -406,13 +417,19 @@ import {
   sampleSpreadMonthSelection,
   sampleSpreadSelection,
   sampleSpreadTagPath,
+  sampleSuggestedForTags,
   sampleTaggedItems,
   sampleTagFilters,
   sampleTagGoneState,
+  sampleTagProposal,
+  sampleTagProposedItems,
   sampleTagsOfEveryColor,
   sampleTagSpread,
+  sampleTagSuggestedItems,
+  sampleTagSuggestions,
   sampleTransactionTags,
   sampleTwoCurrencyItems,
+  sampleUntickedIds,
 } from "./tag-samples";
 import {
   sampleAddedByHandTransactionDetails,
@@ -534,6 +551,8 @@ const sampleItems: TransactionListItem[] = [
     reportingScopeOverride: null,
     hasComment: true,
     tags: [],
+    tagSuggestions: [],
+    tagProposal: null,
   },
   {
     id: id(2),
@@ -565,6 +584,8 @@ const sampleItems: TransactionListItem[] = [
     reportingScopeOverride: "business",
     hasComment: false,
     tags: [],
+    tagSuggestions: [],
+    tagProposal: null,
   },
   {
     id: id(3),
@@ -583,6 +604,8 @@ const sampleItems: TransactionListItem[] = [
     reportingScopeOverride: null,
     hasComment: false,
     tags: [],
+    tagSuggestions: [],
+    tagProposal: null,
   },
   {
     id: id(4),
@@ -608,6 +631,8 @@ const sampleItems: TransactionListItem[] = [
     reportingScopeOverride: null,
     hasComment: false,
     tags: [],
+    tagSuggestions: [],
+    tagProposal: null,
   },
 ];
 
@@ -4458,6 +4483,26 @@ export default function KitchenSinkPage() {
             />
           </TransactionTagsCard>
         </State>
+        <State title="Karta transakcji z podpowiedziami tagów">
+          <TransactionTagsCard>
+            <TransactionTagEditorPreview
+              tags={sampleSuggestedForTags}
+              suggestions={sampleTagSuggestions}
+              allTags={sampleAllTags}
+              linked
+            />
+          </TransactionTagsCard>
+        </State>
+        <State title="Karta transakcji z propozycją nowego tagu">
+          <TransactionTagsCard>
+            <TransactionTagEditorPreview
+              tags={sampleSuggestedForTags}
+              proposal={sampleTagProposal}
+              allTags={sampleAllTags}
+              linked
+            />
+          </TransactionTagsCard>
+        </State>
         <State title="Lista — wiersze bez tagów, z jednym i z wieloma">
           <TransactionList
             approvalOptions={sampleApprovalOptions}
@@ -4466,6 +4511,32 @@ export default function KitchenSinkPage() {
             items={sampleTaggedItems}
             sums={sumsOf(sampleTaggedItems)}
             total={sampleTaggedItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+          />
+        </State>
+        <State title="Lista — wiersze z podpowiedziami tagów">
+          <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
+            items={sampleTagSuggestedItems}
+            sums={sumsOf(sampleTagSuggestedItems)}
+            total={sampleTagSuggestedItems.length}
+            page={1}
+            pageCount={1}
+            filters={{}}
+          />
+        </State>
+        <State title="Lista — wiersze z propozycją nowego tagu">
+          <TransactionList
+            approvalOptions={sampleApprovalOptions}
+            taxLabels={sampleTaxLabels}
+            allTags={sampleAllTags}
+            items={sampleTagProposedItems}
+            sums={sumsOf(sampleTagProposedItems)}
+            total={sampleTagProposedItems.length}
             page={1}
             pageCount={1}
             filters={{}}
@@ -4504,6 +4575,17 @@ export default function KitchenSinkPage() {
             <RowTagsPanel transaction={sampleTaggedItems[2]}>
               <TransactionTagEditorPreview
                 tags={sampleTaggedItems[2].tags}
+                allTags={sampleAllTags}
+              />
+            </RowTagsPanel>
+          </div>
+        </State>
+        <State title="Panel tagów wiersza z podpowiedziami">
+          <div className="max-w-md rounded-lg border bg-popover p-4 text-popover-foreground">
+            <RowTagsPanel transaction={sampleTagSuggestedItems[2]}>
+              <TransactionTagEditorPreview
+                tags={sampleTagSuggestedItems[2].tags}
+                suggestions={sampleTagSuggestedItems[2].tagSuggestions}
                 allTags={sampleAllTags}
               />
             </RowTagsPanel>
@@ -4635,6 +4717,36 @@ export default function KitchenSinkPage() {
         </State>
         <State title="Rozkład tagów — ładowanie">
           <TagSpreadSkeleton />
+        </State>
+      </Section>
+
+      <Section title="Propozycje tagów">
+        <State title="Nowy tag — wszystkie transakcje zaznaczone">
+          <TagProposalCardPreview card={sampleNewTagCard} />
+        </State>
+        <State title="Nowy tag — część transakcji odznaczona">
+          <TagProposalCardPreview card={sampleNewTagCard} unticked={sampleUntickedIds} />
+        </State>
+        <State title="Nowy tag — długa nazwa, nic nie jest zaznaczone">
+          <TagProposalCardPreview
+            card={sampleLongNewTagCard}
+            unticked={sampleLongNewTagCardIds}
+          />
+        </State>
+        <State title="Nowy tag — odrzucona nazwa">
+          <TagProposalCardPreview card={sampleNewTagCard} state={sampleRefusedProposalName} />
+        </State>
+        <State title="Istniejący tag">
+          <TagProposalCardPreview card={sampleExistingTagCard} />
+        </State>
+        <State title="Istniejący tag — karta z 50 najnowszymi transakcjami">
+          <TagProposalCardPreview card={sampleCutTagCard} />
+        </State>
+        <State title="Brak propozycji">
+          <NoTagProposals />
+        </State>
+        <State title="Propozycje tagów — ładowanie">
+          <TagProposalsSkeleton />
         </State>
       </Section>
 

@@ -95,8 +95,8 @@ export type ModelPassResult = {
   stopped: string | null;
 };
 
-/** The code a failed question ends the pass with. */
-function stopCode(error: unknown, signal: AbortSignal | undefined): string {
+/** The code a failed question ends the pass with; the pass of the tags uses it as well. */
+export function stopCode(error: unknown, signal: AbortSignal | undefined): string {
   if (signal?.aborted === true) {
     return "aborted";
   }

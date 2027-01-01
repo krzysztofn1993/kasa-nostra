@@ -393,6 +393,13 @@
       "when": 1797985891861,
       "tag": "0055_chat_tag_views",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798016215217,
+      "tag": "0056_tag_suggestions",
+      "breakpoints": true
     }
   ]
 }

@@ -3,24 +3,25 @@
 // `SYNC_SLOTS` (8:00, 15:30 and 23:00 in Poland), downloads every active
 // connection in turn (`runScheduledSync`: trigger `scheduled`, no headers
 // about the user present, no retry after a 429), runs the suggestions of
-// categories from the rules and the history for every transaction once
-// (`runScheduledHour`), then, when the model is set up, asks the model about
-// the transactions nothing else caught (`runScheduledModelPass`: one question
-// at a time under the advisory lock of the model shared with the chat, with a
-// pause between two), and waits again. An hour it missed (the process was
-// down or a run took long) is not made up for. `--once` downloads once at
-// once and ends.
+// categories from the rules and the history, then those of tags from the
+// history, for every transaction once (`runScheduledHour`), then, when the
+// model is set up, asks the model about the transactions nothing else caught
+// (`runScheduledModelPass`: one question at a time under the advisory lock of
+// the model shared with the chat, with a pause between two), then, in the same
+// way, about the tags of the last days (`runScheduledTagModelPass`), and waits
+// again. An hour it missed (the process was down or a run took long) is not
+// made up for. `--once` downloads once at once and ends.
 //
 // Needs DATABASE_URL and the ENABLE_BANKING_* variables of the app (the key
 // file stays outside the repository). A missing or invalid variable ends the
 // process with a non-zero code and a message on stderr that names the
 // variable, never its value, before it connects to the database. The model
 // setting (MODEL_*) is optional: without MODEL_BASE_URL and MODEL_NAME the
-// model is off (`model: off`), and a setting with a problem names its
+// model is off (`model: off`, `tag model: off`), and a setting with a problem names its
 // variables in the log while the downloads go on.
 //
 // Logs on stdout only times, the number of connections, the numbers of each
-// download, the numbers of the suggestions and of the model pass and codes of
+// download, the numbers of the suggestions and of the model passes and codes of
 // errors: never a description, an amount, a name of a bank, an ID, the
 // address of the model or a message of the bank, the model or the database.
 // SIGTERM or SIGINT (Ctrl+C) ends the process after the current run, ends the
@@ -56,6 +57,16 @@ import { createModelClient } from "../src/lib/model/client.ts";
 import { readModelConfig } from "../src/lib/model/config.ts";
 import { createGpuGate } from "../src/lib/model/gpu-lock.ts";
 import { modelQueue } from "../src/lib/model/queue.ts";
+import {
+  describeTagModelPass,
+  recentTagPeriod,
+  runScheduledTagModelPass,
+  type ScheduledTagModelPass,
+} from "../src/lib/tag-suggestions/model-pass.ts";
+import {
+  type TagSuggestionRunResult,
+  tagSuggestionsFailed,
+} from "../src/lib/tag-suggestions/run.ts";
 
 /** The longest single wait: the clock is read again after it, so a suspended machine catches up. */
 const MAX_WAIT_MS = 60_000;
@@ -109,6 +120,19 @@ function describeSuggestions(result: SuggestionRunResult): string {
   ].join(" ");
 }
 
+/** The numbers of the run of the suggestions of tags, `key=value…`, or its code when it failed. */
+function describeTagSuggestions(result: TagSuggestionRunResult): string {
+  if (tagSuggestionsFailed(result)) {
+    return `failed code=${result.code}`;
+  }
+  return [
+    `created=${result.created}`,
+    `withdrawn=${result.withdrawn}`,
+    `unchanged=${result.unchanged}`,
+    `skipped_changed=${result.skippedChanged}`,
+  ].join(" ");
+}
+
 /** The numbers of the model pass, `key=value…`, or why it did not run. */
 function describeModelPass(pass: ScheduledModelPass): string {
   if (pass.state === "off") {
@@ -127,6 +151,17 @@ function describeModelPass(pass: ScheduledModelPass): string {
     `skipped_changed=${result.skippedChanged}`,
     ...(result.stopped === null ? [] : [`stopped code=${result.stopped}`]),
   ].join(" ");
+}
+
+/** The numbers of the pass about tags, `key=value…`, or why it did not run. */
+function describeTagModel(pass: ScheduledTagModelPass): string {
+  if (pass.state === "off") {
+    return "off";
+  }
+  if (pass.state === "misconfigured") {
+    return `not configured variables=${pass.variables.join(",")}`;
+  }
+  return describeTagModelPass(pass.result);
 }
 
 function parseArguments(args: readonly string[]): { once: boolean } {
@@ -182,7 +217,7 @@ async function main(): Promise<void> {
 
   /**
    * Downloads every active connection once, then runs the suggestions and the
-   * model pass; false when the run or a download failed unexpectedly (the
+   * model passes; false when the run or a download failed unexpectedly (the
    * suggestions and the model do not count).
    */
   const runOnce = async (): Promise<boolean> => {
@@ -200,6 +235,7 @@ async function main(): Promise<void> {
       log(`connection ${index + 1}/${items.length}: ${describeItem(item)}`);
     });
     log(`suggestions: ${describeSuggestions(hour.suggestions)}`);
+    log(`tag suggestions: ${describeTagSuggestions(hour.tagSuggestions)}`);
     if (!stopping) {
       try {
         const model = await runScheduledModelPass(db, modelConfig, {
@@ -211,6 +247,20 @@ async function main(): Promise<void> {
         log(`model: ${describeModelPass(model)}`);
       } catch (error) {
         logError(`model: failed code=${loggableErrorCode(error)}`);
+      }
+    }
+    if (!stopping) {
+      try {
+        const tagModel = await runScheduledTagModelPass(db, modelConfig, {
+          queue: modelQueue,
+          gate: createGpuGate(pool),
+          signal: stopModel.signal,
+          period: recentTagPeriod(new Date()),
+          createClient: createModelClient,
+        });
+        log(`tag model: ${describeTagModel(tagModel)}`);
+      } catch (error) {
+        logError(`tag model: failed code=${loggableErrorCode(error)}`);
       }
     }
     return items.every((item) => item.error === undefined);

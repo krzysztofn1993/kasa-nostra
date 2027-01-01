@@ -9,6 +9,8 @@ type PageHeaderProps = {
   title: string;
   /** For a title that is a name of the app's own: the title as the term that explains it. */
   titleTerm?: TermKey;
+  /** An ID of the heading, for a view that gives it the focus (it then takes one from a script). */
+  titleId?: string;
   /** One line under the title: what the page is for. */
   description?: ReactNode;
   /** A link one level up, for pages below a section (e.g. one transaction). */
@@ -18,7 +20,14 @@ type PageHeaderProps = {
 };
 
 /** The top of every page in the app shell: the title in the heading font. */
-export function PageHeader({ title, titleTerm, description, back, actions }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  titleTerm,
+  titleId,
+  description,
+  back,
+  actions,
+}: PageHeaderProps) {
   return (
     <header className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
       <div className="flex min-w-0 flex-col gap-2">
@@ -31,7 +40,11 @@ export function PageHeader({ title, titleTerm, description, back, actions }: Pag
             {back.label}
           </Link>
         )}
-        <h1 className="font-heading text-page-title font-semibold">
+        <h1
+          id={titleId}
+          tabIndex={titleId === undefined ? undefined : -1}
+          className="font-heading text-page-title font-semibold outline-none"
+        >
           {titleTerm === undefined ? title : <Term term={titleTerm}>{title}</Term>}
         </h1>
         {description !== undefined && (

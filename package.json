@@ -21,7 +21,8 @@
     "report:months": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/report-months.ts",
     "catalog:unify-labels": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/catalog-unify-labels.ts",
     "bank:scheduler": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/bank-scheduler.ts",
-    "chat:check": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/chat-check.ts"
+    "chat:check": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/chat-check.ts",
+    "tags:check": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/tags-check.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",

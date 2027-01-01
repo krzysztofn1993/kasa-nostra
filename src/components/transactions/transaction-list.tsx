@@ -9,9 +9,12 @@
 // approved from the list "Zatwierdź", which opens the sheet of the manual
 // approval (`quick-approval.tsx`, which also moves the focus after an
 // approval). Under the description of every row stand "Tagi", which opens the
-// panel of its tags, and its tags as chips (`src/components/tags/row-tags.tsx`,
-// which also moves the focus after the panel). Under the rows stand the number
-// of the listed transactions and their sums in each currency, of every page.
+// panel of its tags, and its tags as chips, then a button for each suggested
+// tag, which puts it on (`src/components/tags/row-tags.tsx`, which also moves
+// the focus after the panel and after a suggestion), and "nowy tag?", which
+// leads to the card of the proposal of a new tag the row is on. Under the rows
+// stand the number of the listed transactions and their sums in each currency,
+// of every page.
 // The date, the account, the category and the tags of a row are links that
 // filter the list by that value at once and land on the list at its anchor
 // (`value-link.tsx`); the description still opens the transaction and "Tagi"
@@ -28,8 +31,9 @@ import { cn } from "@/lib/utils";
 
 import { Amount } from "@/components/amount";
 import { DateText } from "@/components/date-text";
-import { RowTagsButton, RowTagsProvider } from "@/components/tags/row-tags";
+import { RowTagsButton, RowTagsProvider, RowTagSuggestions } from "@/components/tags/row-tags";
 import { TagChip } from "@/components/tags/tag-chip";
+import { TagProposalLink } from "@/components/tags/tag-proposal-link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Term } from "@/components/ui/term";
@@ -193,13 +197,16 @@ function DescriptionLink({
 /**
  * "Tagi" of a row and its tags, all of them, wrapped next to the button. The
  * margins let the button keep its touch height in a line hardly higher than
- * the chips. With `filters` the chips are links that filter the list by their
- * tag; on a card of a phone `linkClassName` raises the chip above the link
- * that covers the card and grows its press into the free room around it, a
- * press beside the chip still opens the transaction; without it the chips are
- * plain. In a table `linkClassName` raises the chip links above the press
- * areas of the terms of the row. Only the button is raised above the link
- * that covers a card (`buttonClassName`).
+ * the chips; under them the suggested tags and the link to the proposal of a
+ * new one, nothing without them. With `filters` the chips are links that
+ * filter the list by their tag; on a card of a phone `linkClassName` raises
+ * the chip above the link that covers the card and grows its press into the
+ * free room around it, a press beside the chip still opens the transaction;
+ * without it the chips are plain. In a table `linkClassName` raises the chip
+ * links above the press areas of the terms of the row. The chips are no links
+ * and the lines lie under the link that covers a card, so there a press on
+ * them opens the transaction; only the buttons and that link are raised above
+ * it, or above the press areas of the terms in a table (`buttonClassName`).
  */
 function RowTags({
   item,
@@ -216,39 +223,53 @@ function RowTags({
   /** Extra classes of the chip links, e.g. the press area of a card. */
   linkClassName?: string;
 }) {
+  const transaction = {
+    id: item.id,
+    description: item.description,
+    bookingDate: item.bookingDate,
+    accountName: item.accountName,
+    amountMinor: item.amountMinor,
+    currency: item.currency,
+    tags: item.tags,
+    tagSuggestions: item.tagSuggestions,
+    tagProposal: item.tagProposal,
+  };
   return (
-    <div className="flex items-start gap-1">
-      <RowTagsButton
-        transaction={{
-          id: item.id,
-          description: item.description,
-          bookingDate: item.bookingDate,
-          accountName: item.accountName,
-          amountMinor: item.amountMinor,
-          currency: item.currency,
-          tags: item.tags,
-        }}
-        index={index}
-        className={cn("-my-1.5 -ml-3 text-muted-foreground", buttonClassName)}
-      />
-      {item.tags.length > 0 && (
-        <ul
-          aria-label={tagTexts.listName}
-          className="flex min-w-0 flex-wrap gap-1.5 py-1 md:py-0.5"
-        >
-          {item.tags.map((tag) => (
-            <li key={tag.id} className="flex max-w-full min-w-0">
-              <TagChip
-                tag={tag}
-                href={filters === undefined ? undefined : listValueHref(filters, { kind: "tag", id: tag.id })}
-                linkName={listValueLinkTexts.tag(tag.name)}
-                linkClassName={linkClassName}
-              />
-            </li>
-          ))}
-        </ul>
+    <>
+      <div className="flex items-start gap-1">
+        <RowTagsButton
+          transaction={transaction}
+          index={index}
+          className={cn("-my-1.5 -ml-3 text-muted-foreground", buttonClassName)}
+        />
+        {item.tags.length > 0 && (
+          <ul
+            aria-label={tagTexts.listName}
+            className="flex min-w-0 flex-wrap gap-1.5 py-1 md:py-0.5"
+          >
+            {item.tags.map((tag) => (
+              <li key={tag.id} className="flex max-w-full min-w-0">
+                <TagChip
+                  tag={tag}
+                  href={filters === undefined ? undefined : listValueHref(filters, { kind: "tag", id: tag.id })}
+                  linkName={listValueLinkTexts.tag(tag.name)}
+                  linkClassName={linkClassName}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <RowTagSuggestions transaction={transaction} index={index} buttonClassName={buttonClassName} />
+      {item.tagProposal !== null && (
+        <div className="flex max-w-full">
+          <TagProposalLink
+            proposal={item.tagProposal}
+            className={cn("-my-1.5 -ml-3", buttonClassName)}
+          />
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -626,7 +647,12 @@ export function TransactionList({
 }) {
   const position: ListPosition = { filters, page };
   const pageIds = items.map((item) => item.id);
-  const rowTags = items.map(({ id, tags }) => ({ id, tags }));
+  const rowTags = items.map(({ id, tags, tagSuggestions, tagProposal }) => ({
+    id,
+    tags,
+    tagSuggestions,
+    tagProposal,
+  }));
   const rows: QuickApprovalRowState[] = items.map((item) => ({
     id: item.id,
     key: quickApprovalRowKey(item),
